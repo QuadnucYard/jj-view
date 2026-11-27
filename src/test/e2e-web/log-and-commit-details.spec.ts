@@ -133,6 +133,78 @@ test.describe('Commit Details timestamps', () => {
 });
 
 test.describe('Standalone Web Log and Commit Details', () => {
+    test('limits Commit Details tabs by recent use and keeps unsaved drafts', async ({ page, server, testRepo }) => {
+        const changeIds = new Map<string, string>();
+        for (const description of ['First change', 'Second change', 'Third change']) {
+            testRepo.writeFile('example.txt', `${description}\n`);
+            testRepo.describe(description);
+            changeIds.set(description, testRepo.getChangeId('@'));
+            testRepo.new();
+        }
+        await page.goto(server.serverUrl);
+        await waitForScmReady(page);
+
+        const detailsTabs = page.getByRole('tab').filter({ has: page.locator('.codicon-git-commit') });
+        const detailsTab = (description: string) =>
+            detailsTabs.and(page.locator(`[title="Commit ${changeIds.get(description)}"]`));
+        const textarea = page.getByTestId('commit-details-view').locator('.commit-textarea');
+        const openDetails = async (description: string) => {
+            await page.getByTestId('log-content').getByText(description, { exact: true }).click();
+            await expect(textarea).toHaveValue(description);
+        };
+        const setLimit = async (value: string, previous: string) => {
+            await page.getByTestId('scm-settings-button').click();
+            await page.getByTestId('settings-search-input').fill('maxOpenDetails');
+            const input = page.getByTestId('setting-control-commit.maxOpenDetails');
+            await expect(input).toHaveValue(previous);
+            if (previous === '10') {
+                await input.fill('0');
+                await input.press('Tab');
+                await expect(input).toHaveValue('10');
+                await page.screenshot({ path: path.join(ARTIFACT_DIR, 'commit-details-tab-limit-setting.png') });
+            }
+            await input.fill(value);
+            await input.press('Tab');
+            await expect(input).toHaveValue(value);
+            await page.keyboard.press('Escape');
+        };
+
+        await recordGifFlow(
+            page,
+            async (capture) => {
+                await setLimit('2', '10');
+                await openDetails('First change');
+                await detailsTab('First change').dblclick();
+                await openDetails('Second change');
+                await detailsTab('Second change').dblclick();
+                await detailsTab('First change').click();
+                await expect(textarea).toHaveValue('First change');
+                await capture();
+
+                await openDetails('Third change');
+                await expect(detailsTabs).toHaveCount(2);
+                await expect(detailsTab('First change')).toBeVisible();
+                await expect(detailsTab('Second change')).toHaveCount(0);
+                await expect(detailsTab('Third change')).toHaveAttribute('aria-selected', 'true');
+                await capture();
+
+                await detailsTab('First change').click();
+                await textarea.fill('First change draft');
+                await expect(detailsTab('First change')).toHaveClass(/dirty/);
+                await detailsTab('Third change').click();
+                await setLimit('1', '2');
+                await expect(detailsTabs).toHaveCount(2);
+                await detailsTab('First change').click();
+                await expect(textarea).toHaveValue('First change draft');
+                await expect(detailsTabs).toHaveCount(1);
+                await expect(detailsTab('Third change')).toHaveCount(0);
+                await capture();
+                await page.screenshot({ path: path.join(ARTIFACT_DIR, 'commit-details-tab-limit-draft.png') });
+            },
+            { outputPath: path.join(ARTIFACT_DIR, 'commit-details-tab-limit.gif') },
+        );
+    });
+
     test('should display log graph, select commit, open commit details, and click file diff', async ({
         page,
         server,

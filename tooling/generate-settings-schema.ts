@@ -12,6 +12,7 @@ interface PropertySchema {
     type?: string | string[];
     default?: unknown;
     description?: string;
+    minimum?: number;
     enum?: unknown[];
     enumDescriptions?: string[];
 }
@@ -63,6 +64,9 @@ function normalizeType(type?: string | string[]): 'string' | 'number' | 'boolean
         }
         return 'string';
     }
+    if (type === 'integer') {
+        return 'number';
+    }
     if (type === 'boolean' || type === 'number' || type === 'array') {
         return type;
     }
@@ -92,6 +96,8 @@ function main(): void {
             category,
             type,
             default: defaultValue,
+            minimum: schema.minimum,
+            integer: schema.type === 'integer' ? true : undefined,
             enum: schema.enum,
             enumDescriptions: schema.enumDescriptions,
         };
@@ -112,6 +118,8 @@ export interface SettingDefinition {
     readonly category: string;
     readonly type: 'string' | 'number' | 'boolean' | 'array';
     readonly default: unknown;
+    readonly minimum?: number;
+    readonly integer?: boolean;
     readonly enum?: readonly (string | number | boolean)[];
     readonly enumDescriptions?: readonly string[];
 }

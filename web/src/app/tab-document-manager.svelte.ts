@@ -4,6 +4,7 @@
  */
 import { untrack } from 'svelte';
 import { SvelteMap } from 'svelte/reactivity';
+import { getCommitDetailsTabLimit } from '../../../src/core/commit-details-tab-limit';
 import { CommitDetailsController } from '../../../src/core/controllers/commit-details-controller';
 import type { HostOpenOptions } from '../../../src/core/host/host-environment';
 import type { HostPlatform } from '../../../src/core/host/host-system';
@@ -55,12 +56,29 @@ export interface CommitDetailsSession {
 
 export class TabDocumentManager {
     tabs = $state<TabEntry[]>([]);
-    activeTabId = $state<string | undefined>();
+    private selectedTabId = $state<string | undefined>();
+    private readonly commitDetailsRecency = new Set<string>();
     activeTabSelection = $state<{ startLine: number; endLine: number }[] | undefined>(undefined);
     commitDetailsSessions = new SvelteMap<string, CommitDetailsSession>();
     documentReloadGeneration = 0;
 
     constructor(readonly deps: TabDocumentManagerDeps) {}
+
+    get activeTabId(): string | undefined {
+        return this.selectedTabId;
+    }
+
+    set activeTabId(id: string | undefined) {
+        if (id === this.selectedTabId) {
+            return;
+        }
+        this.selectedTabId = id;
+        if (id !== undefined && this.tabs.find((tab) => tab.id === id)?.view.type === 'commit-details') {
+            this.commitDetailsRecency.delete(id);
+            this.commitDetailsRecency.add(id);
+        }
+        this.trimCommitDetailsTabs();
+    }
 
     get activeTab(): TabEntry | undefined {
         return this.tabs.find((t) => t.id === this.activeTabId);
@@ -116,6 +134,8 @@ export class TabDocumentManager {
                 liveTab.isDirty = dirty;
                 if (dirty) {
                     liveTab.preview = false;
+                } else {
+                    this.trimCommitDetailsTabs();
                 }
             };
             const bridge = createInMemoryBridge(async (msg) => {
@@ -229,27 +249,50 @@ export class TabDocumentManager {
             view,
         };
 
-        if (isPreview) {
-            const previewIndex = this.tabs.findIndex((t) => t.preview && !t.isDirty);
-            if (previewIndex >= 0) {
-                this.tabs[previewIndex] = newTab;
-                this.activeTabId = newTab.id;
-                this.ensureCommitDetailsSession(this.tabs[previewIndex]);
-                return;
-            }
+        const previewIndex = isPreview ? this.tabs.findIndex((t) => t.preview && !t.isDirty) : -1;
+        if (previewIndex >= 0) {
+            this.disposeCommitDetailsSession(this.tabs[previewIndex].id);
+            this.tabs[previewIndex] = newTab;
+        } else {
+            this.tabs.push(newTab);
         }
 
-        this.tabs.push(newTab);
         this.activeTabId = newTab.id;
-        this.ensureCommitDetailsSession(this.tabs[this.tabs.length - 1]);
+        const activeTab = this.activeTab;
+        if (activeTab) {
+            this.ensureCommitDetailsSession(activeTab);
+        }
     }
 
-    closeTabById(tabId: string): void {
+    trimCommitDetailsTabs(): void {
+        const limit = getCommitDetailsTabLimit(this.deps.webHostEnv?.config);
+        const openDetails = new Map(
+            this.tabs.filter((tab) => tab.view.type === 'commit-details').map((tab) => [tab.id, tab]),
+        );
+        let excess = openDetails.size - limit;
+        for (const id of this.commitDetailsRecency) {
+            if (excess <= 0) {
+                break;
+            }
+            const tab = openDetails.get(id);
+            if (tab && !tab.isDirty && id !== this.activeTabId) {
+                this.closeTabById(id);
+                excess--;
+            }
+        }
+    }
+
+    private disposeCommitDetailsSession(tabId: string): void {
+        this.commitDetailsRecency.delete(tabId);
         const session = this.commitDetailsSessions.get(tabId);
         if (session) {
             session.dispose();
             this.commitDetailsSessions.delete(tabId);
         }
+    }
+
+    closeTabById(tabId: string): void {
+        this.disposeCommitDetailsSession(tabId);
         const index = this.tabs.findIndex((t) => t.id === tabId);
         if (index === -1) {
             return;
@@ -287,10 +330,9 @@ export class TabDocumentManager {
         if (!this.tabs.some((t) => t.id === targetTabId)) {
             return;
         }
-        for (const [id, session] of this.commitDetailsSessions) {
-            if (id !== targetTabId) {
-                session.dispose();
-                this.commitDetailsSessions.delete(id);
+        for (const tab of this.tabs) {
+            if (tab.id !== targetTabId) {
+                this.disposeCommitDetailsSession(tab.id);
             }
         }
         this.tabs = this.tabs.filter((t) => t.id === targetTabId);
@@ -304,11 +346,7 @@ export class TabDocumentManager {
         }
         const toRemove = this.tabs.slice(idx + 1);
         for (const tab of toRemove) {
-            const session = this.commitDetailsSessions.get(tab.id);
-            if (session) {
-                session.dispose();
-                this.commitDetailsSessions.delete(tab.id);
-            }
+            this.disposeCommitDetailsSession(tab.id);
         }
         this.tabs = this.tabs.slice(0, idx + 1);
         if (!this.tabs.some((t) => t.id === this.activeTabId)) {
@@ -317,10 +355,7 @@ export class TabDocumentManager {
     }
 
     closeAllTabs(): void {
-        for (const session of this.commitDetailsSessions.values()) {
-            session.dispose();
-        }
-        this.commitDetailsSessions.clear();
+        this.disposeCommitDetailsSessions();
         this.tabs = [];
         this.activeTabId = undefined;
     }
@@ -880,12 +915,11 @@ export class TabDocumentManager {
             }
         }
         untrack(() => {
-            for (const [tabId, session] of this.commitDetailsSessions) {
+            for (const tabId of this.commitDetailsSessions.keys()) {
                 if (liveIds.has(tabId)) {
                     continue;
                 }
-                session.dispose();
-                this.commitDetailsSessions.delete(tabId);
+                this.disposeCommitDetailsSession(tabId);
             }
         });
     }
@@ -895,5 +929,6 @@ export class TabDocumentManager {
             session.dispose();
         }
         this.commitDetailsSessions.clear();
+        this.commitDetailsRecency.clear();
     }
 }

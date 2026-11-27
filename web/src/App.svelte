@@ -5,6 +5,7 @@
 <script lang="ts">
 import { onMount } from 'svelte';
 import type { CommentsManager, CommentThread } from '../../src/core/comments-manager';
+import { MAX_OPEN_COMMIT_DETAILS_SETTING } from '../../src/core/commit-details-tab-limit';
 import { ProcessMonitorController } from '../../src/core/controllers/process-monitor-controller';
 import { DiffTabCleaner } from '../../src/core/diff-tab-cleaner';
 import type { HostDiffTab, HostOpenOptions } from '../../src/core/host/host-environment';
@@ -751,6 +752,9 @@ onMount(() => {
             }
             if (e.affectsConfiguration('jj-view.editableMutableDiffs')) {
                 editableMutableDiffs = webHostEnv.config.get<boolean>('editableMutableDiffs', true) ?? true;
+            }
+            if (e.affectsConfiguration(`jj-view.${MAX_OPEN_COMMIT_DETAILS_SETTING}`)) {
+                tabDocManager.trimCommitDetailsTabs();
             }
         });
 

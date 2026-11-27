@@ -301,8 +301,18 @@ async function handleReset(setting: SettingDefinition): Promise<void> {
                                             type="number"
                                             class="setting-input setting-number"
                                             data-testid={`setting-control-${setting.key}`}
+                                            min={setting.minimum}
+                                            step={setting.integer ? 1 : 'any'}
                                             value={Number(val ?? setting.default ?? 0)}
-                                            onchange={(e) => handleChange(setting, Number(e.currentTarget.value))}
+                                            onchange={(e) => {
+                                                const input = e.currentTarget;
+                                                const value = input.valueAsNumber;
+                                                if (!input.validity.valid || !Number.isFinite(value)) {
+                                                    input.value = String(val ?? setting.default ?? 0);
+                                                    return;
+                                                }
+                                                void handleChange(setting, value);
+                                            }}
                                         />
                                     {:else}
                                         <input

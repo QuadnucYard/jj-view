@@ -40,6 +40,7 @@ import { VsCodeViewFsProvider } from './providers/vscode-view-fs-provider';
 import { registerVSCodeCommands } from './register-commands';
 import { registerProcessMonitorCommands } from './register-process-monitor-commands';
 import { ScmWorkspacePicker } from './scm-workspace-picker';
+import { VsCodeCommitDetailsTabLimiter } from './vscode-commit-details-tab-limiter';
 import { VsCodeHostEnvironment, VsCodeHostNavigation } from './vscode-host-environment';
 import { prewarmWebviewCssCache } from './vscode-webview-html';
 
@@ -417,6 +418,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Api> {
                 retainContextWhenHidden: true,
             },
         }),
+        new VsCodeCommitDetailsTabLimiter(hostEnvironment.config, commitDetailsProvider, outputChannel),
     );
 
     // Get an initial repo for webview log startup

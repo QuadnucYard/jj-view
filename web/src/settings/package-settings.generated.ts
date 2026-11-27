@@ -13,6 +13,8 @@ export interface SettingDefinition {
     readonly category: string;
     readonly type: 'string' | 'number' | 'boolean' | 'array';
     readonly default: unknown;
+    readonly minimum?: number;
+    readonly integer?: boolean;
     readonly enum?: readonly (string | number | boolean)[];
     readonly enumDescriptions?: readonly string[];
 }
@@ -42,6 +44,7 @@ export const PACKAGE_SETTINGS: readonly SettingDefinition[] = [
         category: 'General',
         type: 'number',
         default: 120,
+        minimum: 1,
     },
     {
         key: 'showProcessMonitorPanel',
@@ -58,6 +61,7 @@ export const PACKAGE_SETTINGS: readonly SettingDefinition[] = [
         category: 'General',
         type: 'number',
         default: 4,
+        minimum: 1,
     },
     {
         key: 'fileWatcherMode',
@@ -109,6 +113,7 @@ export const PACKAGE_SETTINGS: readonly SettingDefinition[] = [
         category: 'Performance',
         type: 'number',
         default: 60,
+        minimum: 0,
     },
     {
         key: 'codeForge.minRefreshIntervalSeconds',
@@ -118,6 +123,7 @@ export const PACKAGE_SETTINGS: readonly SettingDefinition[] = [
         category: 'Performance',
         type: 'number',
         default: 0,
+        minimum: 0,
     },
     {
         key: 'gerrit.host',
@@ -179,6 +185,7 @@ export const PACKAGE_SETTINGS: readonly SettingDefinition[] = [
         category: 'Log Graph',
         type: 'number',
         default: 1,
+        minimum: 1,
     },
     {
         key: 'maxMutableAncestors',
@@ -187,6 +194,7 @@ export const PACKAGE_SETTINGS: readonly SettingDefinition[] = [
         category: 'General',
         type: 'number',
         default: 10,
+        minimum: 0,
     },
     {
         key: 'logTheme',
@@ -255,6 +263,17 @@ export const PACKAGE_SETTINGS: readonly SettingDefinition[] = [
         category: 'Commit Editor',
         type: 'boolean',
         default: true,
+    },
+    {
+        key: 'commit.maxOpenDetails',
+        title: 'Commit Max Open Details',
+        description:
+            'Maximum number of open Commit Details tabs. The least recently used tabs close first. Visible tabs and tabs with unsaved changes stay open, even if this exceeds the limit.',
+        category: 'Commit Editor',
+        type: 'number',
+        default: 10,
+        minimum: 1,
+        integer: true,
     },
     {
         key: 'commit.formatDescriptionOnSave',
