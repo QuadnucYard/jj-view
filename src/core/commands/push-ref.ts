@@ -4,44 +4,9 @@
  */
 import type { CommandContext } from '../host/command-context';
 import { showJjError } from '../host/ui-helpers';
+import type { RefPillPayload } from './ref-pill-payload';
 
-export interface PushRefPayload {
-    kind?: 'bookmark' | 'tag';
-    name?: string;
-    isRemote?: boolean;
-}
-
-export function createPushRefPayload(args: unknown[]): PushRefPayload {
-    for (const arg of args) {
-        if (typeof arg !== 'object' || arg === null) {
-            continue;
-        }
-        // A badge's context takes precedence over inherited commit context.
-        if (
-            'webviewSection' in arg &&
-            arg.webviewSection === 'jj.tag' &&
-            'tagName' in arg &&
-            typeof arg.tagName === 'string'
-        ) {
-            return { kind: 'tag', name: arg.tagName, isRemote: 'isRemoteTag' in arg && arg.isRemoteTag === true };
-        }
-        if (
-            'webviewSection' in arg &&
-            arg.webviewSection === 'jj.bookmark' &&
-            'bookmarkName' in arg &&
-            typeof arg.bookmarkName === 'string'
-        ) {
-            return {
-                kind: 'bookmark',
-                name: arg.bookmarkName,
-                isRemote: 'isRemoteBookmark' in arg && arg.isRemoteBookmark === true,
-            };
-        }
-    }
-    return {};
-}
-
-export async function pushRefCommand(ctx: CommandContext, payload?: PushRefPayload, pickRemote = false): Promise<void> {
+export async function pushRefCommand(ctx: CommandContext, payload?: RefPillPayload, pickRemote = false): Promise<void> {
     const { kind, name, isRemote } = payload ?? {};
     if (!kind || !name || isRemote) {
         return;
@@ -107,6 +72,6 @@ export async function pushRefCommand(ctx: CommandContext, payload?: PushRefPaylo
     }
 }
 
-export async function pushRefToRemoteCommand(ctx: CommandContext, payload?: PushRefPayload): Promise<void> {
+export async function pushRefToRemoteCommand(ctx: CommandContext, payload?: RefPillPayload): Promise<void> {
     return pushRefCommand(ctx, payload, true);
 }

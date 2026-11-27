@@ -37,6 +37,7 @@ import { showDetailsCommand } from '../core/commands/details';
 import { discardChangeCommand } from '../core/commands/discard-change';
 import { duplicateCommand } from '../core/commands/duplicate';
 import { editCommand } from '../core/commands/edit';
+import { forgetRefCommand } from '../core/commands/forget-ref';
 import { newMergeChangeCommand } from '../core/commands/merge';
 import { openMergeEditorCommand } from '../core/commands/merge-editor';
 import { showMultiFileDiffCommand } from '../core/commands/multi-diff';
@@ -47,11 +48,13 @@ import { nextCommand } from '../core/commands/next';
 import { openChangesCommand, openFileCommand } from '../core/commands/open';
 import { pickChangeCommand } from '../core/commands/pick-change';
 import { prevCommand } from '../core/commands/prev';
-import { createPushRefPayload, pushRefCommand, pushRefToRemoteCommand } from '../core/commands/push-ref';
+import { pushRefCommand, pushRefToRemoteCommand } from '../core/commands/push-ref';
 import { rebaseOntoSelectedCommand } from '../core/commands/rebase';
 import { redoCommand } from '../core/commands/redo';
+import { createRefPillPayload } from '../core/commands/ref-pill-payload';
 import { refreshCommand } from '../core/commands/refresh';
 import { copyRemoteFileUrlCommand, openFileOnRemoteCommand } from '../core/commands/remote-file-url';
+import { renameBookmarkCommand } from '../core/commands/rename-bookmark';
 import { restoreCommand } from '../core/commands/restore';
 import { restoreFileFromRevisionCommand } from '../core/commands/restore-file-from-revision';
 import { revertCommand } from '../core/commands/revert';
@@ -374,8 +377,10 @@ export function registerCommands(options: RegisterCommandsOptions): void {
             advanceBookmarkAndUploadCommand,
         ),
         registerCommandWithPayload('jj-view.deleteBookmark', createDeleteBookmarkPayload, deleteBookmarkCommand),
-        registerCommandWithPayload('jj-view.pushRef', createPushRefPayload, pushRefCommand),
-        registerCommandWithPayload('jj-view.pushRefToRemote', createPushRefPayload, pushRefToRemoteCommand),
+        registerCommandWithPayload('jj-view.pushRef', createRefPillPayload, pushRefCommand),
+        registerCommandWithPayload('jj-view.pushRefToRemote', createRefPillPayload, pushRefToRemoteCommand),
+        registerCommandWithPayload('jj-view.renameBookmark', createRefPillPayload, renameBookmarkCommand),
+        registerCommandWithPayload('jj-view.forgetRef', createRefPillPayload, forgetRefCommand),
         registerCommandWithPayload('jj-view.createTag', createCreateTagPayload, createTagCommand),
         registerCommandWithPayload('jj-view.deleteTag', createDeleteTagPayload, deleteTagCommand),
         registerCommandWithPayload('jj-view.showDetails', createShowDetailsPayload, showDetailsCommand),

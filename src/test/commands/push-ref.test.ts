@@ -4,7 +4,8 @@
  */
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import type { CodeForgeService } from '../../core/code-forge-service';
-import { createPushRefPayload, pushRefCommand, pushRefToRemoteCommand } from '../../core/commands/push-ref';
+import { pushRefCommand, pushRefToRemoteCommand } from '../../core/commands/push-ref';
+import { createRefPillPayload } from '../../core/commands/ref-pill-payload';
 import type { JjRepository } from '../../core/jj-repository';
 import { JjService, NO_OP_LOGGER } from '../../core/jj-service';
 import { FakeCommandContext } from '../fake-host-environment';
@@ -213,13 +214,13 @@ describe('badge ref push', () => {
 
     test('extracts the badge ref rather than an inherited revision', () => {
         expect(
-            createPushRefPayload([
+            createRefPillPayload([
                 { webviewSection: 'jj.tag', tagName: 'release', changeId: 'other', bookmarkName: 'inherited' },
             ]),
         ).toEqual({ kind: 'tag', name: 'release', isRemote: false });
         expect(
-            createPushRefPayload([{ webviewSection: 'jj.bookmark', bookmarkName: 'release', isRemoteBookmark: true }]),
+            createRefPillPayload([{ webviewSection: 'jj.bookmark', bookmarkName: 'release', isRemoteBookmark: true }]),
         ).toEqual({ kind: 'bookmark', name: 'release', isRemote: true });
-        expect(createPushRefPayload([{ changeId: 'other' }])).toEqual({});
+        expect(createRefPillPayload([{ changeId: 'other' }])).toEqual({});
     });
 });

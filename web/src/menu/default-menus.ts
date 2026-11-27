@@ -398,6 +398,18 @@ export const DEFAULT_PACKAGE_JSON_CONTRIBUTES: PackageJsonContributes = {
             icon: '$(cloud-upload)',
         },
         {
+            command: 'jj-view.renameBookmark',
+            title: 'Rename Bookmark...',
+            category: 'JJ View',
+            icon: '$(edit)',
+        },
+        {
+            command: 'jj-view.forgetRef',
+            title: 'Forget',
+            category: 'JJ View',
+            icon: '$(close)',
+        },
+        {
             command: 'jj-view.deleteTag',
             title: 'Delete Tag',
             category: 'JJ View',
@@ -655,6 +667,14 @@ export const DEFAULT_PACKAGE_JSON_CONTRIBUTES: PackageJsonContributes = {
             },
             {
                 command: 'jj-view.pushRefToRemote',
+                when: 'false',
+            },
+            {
+                command: 'jj-view.renameBookmark',
+                when: 'false',
+            },
+            {
+                command: 'jj-view.forgetRef',
                 when: 'false',
             },
             {
@@ -1210,14 +1230,24 @@ export const DEFAULT_PACKAGE_JSON_CONTRIBUTES: PackageJsonContributes = {
                 group: '2_push@2',
             },
             {
+                command: 'jj-view.renameBookmark',
+                when: "webviewSection == 'jj.bookmark' && !isRemoteBookmark",
+                group: '3_ref@1',
+            },
+            {
+                command: 'jj-view.forgetRef',
+                when: "(webviewSection == 'jj.bookmark' && !isRemoteBookmark) || (webviewSection == 'jj.tag' && !isRemoteTag)",
+                group: '3_ref@2',
+            },
+            {
                 command: 'jj-view.deleteTag',
                 when: "webviewSection == 'jj.tag' && !isRemoteTag",
-                group: '3_tag@2',
+                group: '3_ref@3',
             },
             {
                 command: 'jj-view.deleteBookmark',
                 when: "webviewSection == 'jj.bookmark' && !isRemoteBookmark",
-                group: '3_bookmark@2',
+                group: '3_ref@3',
             },
             {
                 command: 'jj-view.hideCommitAction.newChild',

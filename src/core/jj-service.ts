@@ -874,6 +874,46 @@ export class JjService {
         });
     }
 
+    async forgetTag(name: string): Promise<void> {
+        await this.runMutation(async () => {
+            const pattern = `exact:${name}`;
+            const label = 'forgetTag';
+            // A historical operation skips automatic Git import and working-copy snapshotting.
+            await this.runInternal('status', [], { isMutation: true, label });
+            const base = await this.runInternal(
+                'op',
+                ['log', '--at-operation=@', '--no-graph', '--limit', '1', '-T', 'id'],
+                {
+                    label,
+                },
+            );
+            // Publish the untrack and delete steps together.
+            const untracked = await this.stageTagEdit(base, ['untrack', '--', pattern], true);
+            const forgotten = await this.stageTagEdit(untracked, ['delete', '--', pattern]);
+            await this.runInternal('op', ['integrate', forgotten], { isMutation: true, label: 'forgetTag' });
+        });
+    }
+
+    private async stageTagEdit(operation: string, args: string[], allowUnchanged = false): Promise<string> {
+        const result = await this.execTracked(
+            'tag',
+            [`--at-operation=${operation}`, '--no-integrate-operation', ...args],
+            { isMutation: true, label: 'forgetTag' },
+            (allArgs, options) => this.system.process.execFile(this.binaryPath, allArgs, options),
+        );
+        const stagedOperation =
+            /^Operation left uncommitted because --no-integrate-operation was requested: ([a-f0-9]+)$/m.exec(
+                result.stderr,
+            )?.[1];
+        if (stagedOperation) {
+            return stagedOperation;
+        }
+        if (allowUnchanged && /^Nothing changed\.$/m.test(result.stderr)) {
+            return operation;
+        }
+        throw new Error(result.stderr.trim() || 'Jujutsu did not report a staged tag operation.');
+    }
+
     async advanceBookmark(toRevision: string, names?: string[]): Promise<string> {
         const args = ['advance', '--to', toRevision];
         if (names && names.length > 0) {
@@ -889,6 +929,20 @@ export class JjService {
         return this.run('bookmark', ['delete', name], {
             isMutation: true,
             label: 'deleteBookmark',
+        });
+    }
+
+    async renameBookmark(oldName: string, newName: string): Promise<string> {
+        return this.run('bookmark', ['rename', '--', JSON.stringify(oldName), JSON.stringify(newName)], {
+            isMutation: true,
+            label: 'renameBookmark',
+        });
+    }
+
+    async forgetBookmark(name: string): Promise<string> {
+        return this.run('bookmark', ['forget', '--', `exact:${name}`], {
+            isMutation: true,
+            label: 'forgetBookmark',
         });
     }
 
