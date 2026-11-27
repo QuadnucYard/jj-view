@@ -6,6 +6,7 @@
 import { onMount } from 'svelte';
 import type { ActionPayload, CommitAction } from '../../../host/ipc/log-view-schemas';
 import type { JjLogEntry, JjWorkspace } from '../../../jj-types';
+import type { TrunkBookmark } from '../../../trunk-bookmark';
 import type { DragManager } from '../drag-manager.svelte';
 import { computeGraphLayout } from '../graph-compute';
 import { isElisionRow } from '../graph-model';
@@ -26,6 +27,7 @@ import GraphRail from './GraphRail.svelte';
 interface Props {
     commits: JjLogEntry[];
     workspaces?: JjWorkspace[];
+    trunkBookmark?: TrunkBookmark;
     onAction: (action: string, payload: ActionPayload) => void;
     selectedCommitIds?: Set<string>;
     highlightedCommitId?: string;
@@ -40,6 +42,7 @@ interface Props {
 let {
     commits,
     workspaces = [],
+    trunkBookmark,
     onAction,
     selectedCommitIds = new Set(),
     highlightedCommitId,
@@ -163,6 +166,7 @@ const graphAreaWidth = $derived(computeGraphAreaWidth(layout.width, LANE_WIDTH, 
                 >
                     <CommitNode
                         commit={row}
+                        trunkBookmarks={trunkBookmark?.commitId === row.commit_id ? trunkBookmark.bookmarks : undefined}
                         {now}
                         {workspacesByName}
                         onClick={(modifiers) =>

@@ -65,6 +65,7 @@ import {
     trimSeparators,
     unquoteGitPath,
 } from './path-utils';
+import type { TrunkRevision } from './trunk-bookmark';
 import { isInsideRelativePath, normalizeDriveLetter, resolvePathAgainstRealRootAsync } from './uri-utils';
 
 export { NO_OP_LOGGER };
@@ -976,6 +977,28 @@ export class JjService {
     async getLogEntry(revision: string): Promise<JjLogEntry | undefined> {
         const entries = await this.getLog({ revision, limit: 1, omitChanges: true });
         return entries[0];
+    }
+
+    async getTrunkRevision(): Promise<TrunkRevision | undefined> {
+        const key = 'revset-aliases."trunk()"';
+        const configNames = [key, `${key}.definition`].map((name) => `name == ${JSON.stringify(name)}`);
+        const template = `if(${configNames.join(' || ')}, if(source == "default", "null", json(value)))`;
+        const [commitIds, config] = await Promise.all([
+            this.getLogIds({ revision: 'present(trunk())', limit: 2 }),
+            this.run('config', ['list', '--include-defaults', '-T', template, key], {
+                useCachedSnapshot: true,
+                label: 'getTrunkRevision:config',
+            }),
+        ]);
+        if (commitIds.length !== 1 || !config) {
+            return undefined;
+        }
+
+        const definition: unknown = JSON.parse(config);
+        if (definition !== null && typeof definition !== 'string') {
+            return undefined;
+        }
+        return { commitId: commitIds[0], definition };
     }
 
     private static readonly FALLBACK_LOG_REVSET = 'present(@) | ancestors(immutable_heads().., 2) | trunk()';

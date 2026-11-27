@@ -12,6 +12,28 @@ export interface RefBadge<T extends NamedRef> {
     syncedRemotes: string[];
 }
 
+export interface TrunkPill {
+    remote?: string;
+}
+
+export function getTrunkBadge<T extends NamedRef>(
+    badges: readonly RefBadge<T>[],
+    trunkBookmarks: readonly NamedRef[],
+): { ref: T; trunk: TrunkPill } | undefined {
+    const matches = badges.flatMap(({ ref, syncedRemotes }) => {
+        const represented = trunkBookmarks.filter(
+            ({ name, remote }) =>
+                name === ref.name && (remote ? remote === ref.remote || syncedRemotes.includes(remote) : !ref.remote),
+        );
+        if (represented.length === 0) {
+            return [];
+        }
+        const remotes = represented.flatMap(({ remote }) => (remote ? [remote] : []));
+        return [{ ref, trunk: { remote: remotes.length === 1 ? remotes[0] : undefined } }];
+    });
+    return matches.length === 1 ? matches[0] : undefined;
+}
+
 export function getRefBadges<T extends NamedRef>(refs: readonly T[] = []): RefBadge<T>[] {
     const localNames = new Set(refs.filter((ref) => !ref.remote).map((ref) => ref.name));
     const remotesByName = new Map<string, Set<string>>();

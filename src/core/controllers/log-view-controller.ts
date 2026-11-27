@@ -32,6 +32,7 @@ import type { JjRepository } from '../jj-repository';
 import type { JjRepositoryManager } from '../jj-repository-manager';
 import type { JjService, RebaseOptions } from '../jj-service';
 import type { JjLogEntry, JjWorkspace } from '../jj-types';
+import { getTrunkBookmarkCandidates, type TrunkBookmark } from '../trunk-bookmark';
 import { Uri } from '../uri-utils';
 
 export interface LogViewControllerOptions {
@@ -58,6 +59,7 @@ export class LogViewController implements Disposable {
 
     private _commits: readonly JjLogEntry[] = [];
     private _workspaces: JjWorkspace[] = [];
+    private _trunkBookmark: TrunkBookmark | undefined;
     private _hasRepository: boolean;
     private _hasSettledState: boolean;
     private _repoChangeVersion = 0;
@@ -191,6 +193,7 @@ export class LogViewController implements Disposable {
         return {
             commits: [...this._commits],
             workspaces: this._workspaces,
+            trunkBookmark: this._trunkBookmark,
             repositoryPath: this._repo?.rootUri.fsPath,
             selectedCommitIds: [...this._selectedCommitIds],
             loading: this._loadingRepository,
@@ -226,6 +229,7 @@ export class LogViewController implements Disposable {
         this._selectedCommitIds = repo ? (this._repositorySelections.get(repo.rootUri.fsPath) ?? []) : [];
         this._commits = [];
         this._workspaces = [];
+        this._trunkBookmark = undefined;
         this._loadingRepository = !!repo;
         this._highlightedCommitId = undefined;
         this._updateSelectionContextKeys(this._selectedCommitIds);
@@ -356,6 +360,7 @@ export class LogViewController implements Disposable {
                 this._bypassCodeForgeThrottle = true;
             }
             this._workspaces = [];
+            this._trunkBookmark = undefined;
             this._logger?.info?.('[LogViewController] No repository. Clearing commits.');
             this._hasRepository = false;
             this._errorMessage = undefined;
@@ -381,6 +386,7 @@ export class LogViewController implements Disposable {
                     this._bypassCodeForgeThrottle = true;
                 }
                 this._workspaces = [];
+                this._trunkBookmark = undefined;
                 this._logger?.info?.(`[LogViewController] ${targetRepoPath} is not valid. Clearing commits.`);
                 this._hasRepository = false;
                 this._errorMessage = undefined;
@@ -390,7 +396,7 @@ export class LogViewController implements Disposable {
 
             this._hasRepository = true;
             const start = performance.now();
-            const [commits, workspaces] = await Promise.all([
+            const [commits, workspaces, trunk] = await Promise.all([
                 jj.getLog({
                     omitChanges: true,
                     includeNearestVisibleAncestors: true,
@@ -398,6 +404,12 @@ export class LogViewController implements Disposable {
                 jj.getWorkspaces({ includeStale: true }).catch((error: unknown) => {
                     this._logger?.error('[LogViewController] Failed to fetch workspaces', toError(error));
                     return [];
+                }),
+                jj.getTrunkRevision().catch((error: unknown) => {
+                    this._logger?.warn(
+                        `[LogViewController] Failed to resolve trunk bookmark: ${getErrorMessage(error)}`,
+                    );
+                    return undefined;
                 }),
             ]);
 
@@ -409,6 +421,16 @@ export class LogViewController implements Disposable {
             }
 
             this._workspaces = workspaces;
+            this._trunkBookmark = undefined;
+            if (trunk) {
+                const entry = commits.find((commit) => commit.commit_id === trunk.commitId);
+                if (entry) {
+                    const bookmarks = getTrunkBookmarkCandidates(entry.bookmarks, trunk.definition);
+                    if (bookmarks.length > 0) {
+                        this._trunkBookmark = { commitId: trunk.commitId, bookmarks };
+                    }
+                }
+            }
             this._errorMessage = undefined;
             codeForgeThrottled = !bypassThrottle && targetRepo.codeForge.isWithinMinRefreshInterval();
             this.setCommits(commits, { codeForgeThrottled });

@@ -2,12 +2,13 @@
  * Copyright 2026 Google LLC
  * SPDX-License-Identifier: Apache-2.0
  */
+import type { TrunkPill } from '../common/utils/ref-badges';
 import type { CommitDragData } from './components/CommitDragPreview';
 import { type DragActionModifier, type PressedKeysState, resolveActiveModifier } from './utils/drag-modifiers';
 
 export type DragItem =
     | { type: 'tag'; name: string }
-    | { type: 'bookmark'; name: string; syncedRemotes: readonly string[] }
+    | { type: 'bookmark'; name: string; syncedRemotes: readonly string[]; trunk?: TrunkPill }
     | (CommitDragData & { type: 'commit' });
 
 export interface DropTarget {

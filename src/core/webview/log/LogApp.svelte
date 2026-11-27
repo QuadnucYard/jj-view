@@ -35,6 +35,8 @@ let commits = $state<JjLogEntry[]>(initialState?.commits ?? []);
 // svelte-ignore state_referenced_locally
 let workspaces = $state<JjWorkspace[]>(initialState?.workspaces ?? []);
 // svelte-ignore state_referenced_locally
+let trunkBookmark = $state(initialState?.trunkBookmark);
+// svelte-ignore state_referenced_locally
 let graphShowCommitId = $state(initialState?.graphShowCommitId ?? false);
 // svelte-ignore state_referenced_locally
 let minChangeIdLength = $state(initialState?.minChangeIdLength ?? 1);
@@ -183,6 +185,7 @@ useRpcReceiver<LogViewHostToWebviewMessage>(LogViewHostToWebviewMessageSchema, {
     update: ({
         commits: newCommits,
         workspaces: newWorkspaces,
+        trunkBookmark: newTrunkBookmark,
         minChangeIdLength: minLen,
         theme: th,
         graphLabelAlignment: align,
@@ -207,6 +210,7 @@ useRpcReceiver<LogViewHostToWebviewMessage>(LogViewHostToWebviewMessageSchema, {
         }
         commits = newCommits;
         workspaces = newWorkspaces ?? [];
+        trunkBookmark = newTrunkBookmark;
         hasRepository = hasRepo ?? true;
         errorMessage = errMsg;
         if (minLen !== undefined) {
@@ -437,6 +441,7 @@ function handleGraphAction(action: string, payload: ActionPayload) {
             <CommitGraph
                 {commits}
                 {workspaces}
+                {trunkBookmark}
                 onAction={handleGraphAction}
                 {selectedCommitIds}
                 {highlightedCommitId}
@@ -462,6 +467,7 @@ function handleGraphAction(action: string, payload: ActionPayload) {
                         <BookmarkPill
                             bookmark={{ name: dragManager.activeDragItem.name }}
                             syncedRemotes={dragManager.activeDragItem.syncedRemotes}
+                            trunk={dragManager.activeDragItem.trunk}
                         />
                     </div>
                 {:else if dragManager.activeDragItem.type === 'tag'}

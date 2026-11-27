@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 import { z } from 'zod';
-import { JjLogEntrySchema, JjWorkspaceSchema } from '../../jj-schemas';
+import { JjBookmarkSchema, JjLogEntrySchema, JjWorkspaceSchema } from '../../jj-schemas';
 
 export const CommitActionSchema = z.enum([
     'newChild',
@@ -157,6 +157,7 @@ export type LogViewToHostMessage = z.infer<typeof LogViewToHostMessageSchema>;
 
 export const LogViewPayloadSchema = z.object({
     commits: z.array(JjLogEntrySchema),
+    trunkBookmark: z.object({ commitId: z.string(), bookmarks: z.array(JjBookmarkSchema) }).optional(),
     workspaces: z.array(JjWorkspaceSchema).optional(),
     repositoryPath: z.string().optional(),
     selectedCommitIds: z.array(z.string()).optional(),

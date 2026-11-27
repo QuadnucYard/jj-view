@@ -6,6 +6,7 @@
 import type { JjBookmark } from '../../../jj-types';
 import { BookmarkPill } from '../../common/components';
 import type { PillAge } from '../../common/utils/pill-age';
+import type { TrunkPill } from '../../common/utils/ref-badges';
 import type { DragManager } from '../drag-manager.svelte';
 
 interface Props {
@@ -13,9 +14,10 @@ interface Props {
     dragManager: DragManager;
     syncedRemotes?: readonly string[];
     age?: PillAge;
+    trunk?: TrunkPill;
 }
 
-let { bookmark, dragManager, syncedRemotes = [], age }: Props = $props();
+let { bookmark, dragManager, syncedRemotes = [], age, trunk }: Props = $props();
 
 const isDragging = $derived(
     !bookmark.remote &&
@@ -28,9 +30,9 @@ const isDragging = $derived(
     class="bookmark-drag-wrapper"
     class:draggable-bookmark={!bookmark.remote}
     class:is-dragging={isDragging}
-    use:dragManager.draggable={() => bookmark.remote ? null : { type: 'bookmark', name: bookmark.name, syncedRemotes }}
+    use:dragManager.draggable={() => bookmark.remote ? null : { type: 'bookmark', name: bookmark.name, syncedRemotes, trunk }}
 >
-    <BookmarkPill {bookmark} {syncedRemotes} {age} />
+    <BookmarkPill {bookmark} {syncedRemotes} {age} {trunk} />
 </span>
 
 <style>
