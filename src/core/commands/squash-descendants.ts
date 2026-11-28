@@ -5,6 +5,7 @@
 import type { CommandContext } from '../host/command-context';
 import { showJjError } from '../host/ui-helpers';
 import type { AbandonPayload } from './abandon';
+import { openSquashDescriptionEditor } from './squash-revision';
 
 export async function squashDescendantsCommand(ctx: CommandContext, payload?: AbandonPayload): Promise<void> {
     if ((payload?.revisions?.length ?? 0) > 1) {
@@ -21,13 +22,19 @@ export async function squashDescendantsCommand(ctx: CommandContext, payload?: Ab
         return;
     }
     try {
-        const roots = await ctx.repo.jj.getLog({ revision: `(${revision})`, omitChanges: true });
-        const affected = await ctx.repo.jj.getLog({ revision: `(${revision})::`, omitChanges: true });
-        if (roots.length !== 1 || affected.some((entry) => entry.is_immutable)) {
+        await ctx.repo.jj.snapshotWorkingCopy();
+        const roots = await ctx.repo.jj.getLog({ revision: `(${revision})`, limit: 2, omitChanges: true });
+        if (roots.length !== 1 || roots[0].is_immutable) {
             await ctx.host.ui.showErrorMessage('Choose one mutable revision whose descendants are all mutable.');
             return;
         }
-        const descendants = affected.filter((entry) => entry.commit_id !== roots[0].commit_id);
+        const root = roots[0];
+        const descendantRevset = `(${root.commit_id}:: ~ ${root.commit_id}) & ::visible_heads()`;
+        const descendants = await ctx.repo.jj.getLog({ revision: descendantRevset, omitChanges: true });
+        if (descendants.some((entry) => entry.is_immutable)) {
+            await ctx.host.ui.showErrorMessage('Choose one mutable revision whose descendants are all mutable.');
+            return;
+        }
         if (descendants.length === 0) {
             await ctx.host.ui.showInformation(`No mutable descendants found for ${revision}.`);
             return;
@@ -39,21 +46,27 @@ export async function squashDescendantsCommand(ctx: CommandContext, payload?: Ab
             lines.push(`  ...and ${descendants.length - 10} more`);
         }
         const label = `${revision} and ${descendants.length} descendant(s)`;
+        const confirmation = `Squash ${label}?\n\nReview the combined description and click the editor checkmark to complete the squash.\n\n${lines.join('\n')}`;
         const showWarning =
             ctx.host.ui.showModalWarning?.bind(ctx.host.ui) ?? ctx.host.ui.showWarning.bind(ctx.host.ui);
-        if ((await showWarning(`Squash ${label}?\n\n${lines.join('\n')}`, 'Squash')) !== 'Squash') {
+        if ((await showWarning(confirmation, 'Squash')) !== 'Squash') {
             return;
         }
-        await ctx.host.ui.withProgress('Squashing descendants...', () =>
-            ctx.repo.jj.squashRevision({
-                revision: `${roots[0].commit_id}:: ~ ${roots[0].commit_id}`,
-                intoRevision: roots[0].commit_id,
-                useDestinationMessage: true,
-            }),
+        const message = [root, ...descendants.toReversed()]
+            .map((entry) => entry.description.replace(/\r?\n$/, ''))
+            .filter((description) => description.length > 0)
+            .join('\n\n');
+        const parents = new Set(descendants.flatMap((entry) => entry.parents.map((parent) => parent.commit_id)));
+        const heads = descendants.filter((entry) => !parents.has(entry.commit_id)).map((entry) => entry.commit_id);
+        await openSquashDescriptionEditor(
+            ctx,
+            {
+                revision: `${root.commit_id}::(${heads.join(' | ')}) ~ ${root.commit_id}`,
+                parentRev: root.commit_id,
+                descendantCommitIds: descendants.map((entry) => entry.commit_id),
+            },
+            message,
         );
-        await ctx.repo.refresh({ reason: 'squash descendants' });
-        await ctx.host.commands.executeCommand('jj-view.refreshGraph');
-        await ctx.host.ui.showInformation(`Squashed ${label}.`);
     } catch (error: unknown) {
         await showJjError(ctx.host.ui, error, 'Failed to squash descendants', ctx.repo.jj, ctx.log);
     }

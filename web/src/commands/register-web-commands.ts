@@ -12,7 +12,7 @@ import { setBookmarkCommand } from '../../../src/core/commands/bookmark';
 import { advanceBookmarkCommand } from '../../../src/core/commands/bookmark-advance';
 import { advanceBookmarkAndUploadCommand } from '../../../src/core/commands/bookmark-advance-upload';
 import { deleteBookmarkCommand } from '../../../src/core/commands/bookmark-delete';
-import { extractRevision, extractRevisions } from '../../../src/core/commands/command-utils';
+import { extractRevision, extractRevisions, extractUriFromArgs } from '../../../src/core/commands/command-utils';
 import {
     ackCommentCommand,
     copyUnresolvedCommentsCommand,
@@ -72,6 +72,7 @@ import {
 } from '../../../src/core/commands/squash-files';
 import {
     completeSquashRevisionCommand,
+    getSquashEditorScope,
     squashRevisionIntoAncestorCommand,
     squashRevisionIntoAncestorKeepMessageCommand,
     squashRevisionIntoParentCommand,
@@ -235,9 +236,19 @@ export function registerWebCommands(options: RegisterWebCommandsOptions): void {
     ): void {
         hostEnvironment.commands.registerCommand(commandId, async (...args: unknown[]) => {
             const scoped = extractGraphCommandScope(args);
+            const editorScope =
+                commandId === 'jj-view.completeSquashRevision'
+                    ? getSquashEditorScope(
+                          repositoryManager.repositories,
+                          extractUriFromArgs(scoped.args) ?? hostEnvironment.documents.getActiveDocumentUri?.(),
+                          hostEnvironment.system?.fs.tempDir,
+                      )
+                    : undefined;
             const repo = scoped.rootUri
                 ? getGraphCommandRepository(repositoryManager, scoped.rootUri)
-                : getActiveRepo(scoped.args);
+                : editorScope
+                  ? editorScope.repo
+                  : getActiveRepo(scoped.args);
             if (!repo) {
                 logger.error(`[Command Error] No active repository for command: ${commandId}`);
                 await hostEnvironment.ui.showErrorMessage(`No active repository for command: ${commandId}`);

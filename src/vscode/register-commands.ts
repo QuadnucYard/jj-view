@@ -12,7 +12,7 @@ import { setBookmarkCommand } from '../core/commands/bookmark';
 import { advanceBookmarkCommand } from '../core/commands/bookmark-advance';
 import { advanceBookmarkAndUploadCommand } from '../core/commands/bookmark-advance-upload';
 import { deleteBookmarkCommand } from '../core/commands/bookmark-delete';
-import { extractRevision } from '../core/commands/command-utils';
+import { extractRevision, extractUriFromArgs } from '../core/commands/command-utils';
 import {
     ackCommentCommand,
     copyUnresolvedCommentsCommand,
@@ -68,6 +68,7 @@ import {
 } from '../core/commands/squash-files';
 import {
     completeSquashRevisionCommand,
+    getSquashEditorScope,
     squashRevisionIntoAncestorCommand,
     squashRevisionIntoAncestorKeepMessageCommand,
     squashRevisionIntoParentCommand,
@@ -197,13 +198,24 @@ export function registerCommands(options: RegisterCommandsOptions): void {
     ): vscode.Disposable {
         return vscode.commands.registerCommand(commandId, async (...args: unknown[]) => {
             const scoped = extractGraphCommandScope(args);
-            const graphRepo = scoped.rootUri ? getGraphCommandRepository(repositoryManager, scoped.rootUri) : undefined;
-            const resolved = scoped.rootUri
-                ? graphRepo && {
-                      repo: graphRepo,
-                      scm: Array.from(scmProviders.values()).find((provider) => provider.repo === graphRepo),
-                  }
-                : resolveScmCommand(commandId, scoped.args, repositoryManager, scmProviders, host);
+            const editorScope =
+                commandId === 'jj-view.completeSquashRevision'
+                    ? getSquashEditorScope(
+                          repositoryManager.repositories,
+                          extractUriFromArgs(scoped.args) ?? host.documents.getActiveDocumentUri?.(),
+                          host.system?.fs.tempDir,
+                      )
+                    : undefined;
+            const scopedRepo = scoped.rootUri
+                ? getGraphCommandRepository(repositoryManager, scoped.rootUri)
+                : editorScope?.repo;
+            const resolved =
+                scoped.rootUri || editorScope
+                    ? scopedRepo && {
+                          repo: scopedRepo,
+                          scm: Array.from(scmProviders.values()).find((provider) => provider.repo === scopedRepo),
+                      }
+                    : resolveScmCommand(commandId, scoped.args, repositoryManager, scmProviders, host);
             if (resolved?.repo) {
                 const cmdCtx = new VSCodeCommandContext(resolved.repo, host, outputChannel, commentsManager);
                 const payload = payloadCreator(scoped.args, resolved.scm);

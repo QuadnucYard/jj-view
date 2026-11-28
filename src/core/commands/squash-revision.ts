@@ -7,6 +7,7 @@ import path from 'pathe';
 import { z } from 'zod';
 import type { CommandContext } from '../host/command-context';
 import { createQuickPickHighlightTracker, promptForRevision, showJjError } from '../host/ui-helpers';
+import type { JjRepository } from '../jj-repository';
 import type { JjLogEntry } from '../jj-types';
 import { fnv1aHash, Uri } from '../uri-utils';
 import { RevisionQuery } from './command-utils';
@@ -14,6 +15,7 @@ import { RevisionQuery } from './command-utils';
 const SquashMetaSchema = z.object({
     revision: z.string(),
     parentRev: z.string(),
+    descendantCommitIds: z.array(z.string()).optional(),
 });
 type SquashMeta = z.infer<typeof SquashMetaSchema>;
 
@@ -44,11 +46,26 @@ export function getSquashStorageDir(workspaceRoot: string, tempDir?: string): st
     return path.join(tempDir ?? getDefaultTempDir(), `jj-view-squash-${hash}`);
 }
 
-const inProgressCompletions = new Set<string>();
+export function getSquashEditorScope(
+    repositories: readonly JjRepository[],
+    uri: Uri | undefined,
+    tempDir?: string,
+): { repo: JjRepository | undefined } | undefined {
+    if (uri?.scheme !== 'file' || path.basename(uri.fsPath) !== 'SQUASH_MSG') {
+        return undefined;
+    }
+    const repo = repositories.find((candidate) => {
+        const storageDir = getSquashStorageDir(candidate.rootUri.fsPath, tempDir);
+        return Uri.file(path.join(storageDir, 'SQUASH_MSG')).toString() === uri.toString();
+    });
+    return { repo };
+}
+
+const inProgressSquashOperations = new Set<string>();
 
 export function isSquashInProgress(workspaceRoot: string): boolean {
     const normRoot = path.normalize(workspaceRoot).toLowerCase();
-    return inProgressCompletions.has(normRoot);
+    return inProgressSquashOperations.has(normRoot);
 }
 
 async function resolveTargetParent(
@@ -233,7 +250,8 @@ async function performSquashRevision(
     const hasParentDesc = parentDescription.trim().length > 0;
 
     if (hasSourceDesc && hasParentDesc) {
-        await openSquashDescriptionEditor(ctx, revision, sourceDescription || '', intoRevision, parentDescription);
+        const message = `${parentDescription.trim()}\n\n${sourceDescription.trim()}`;
+        await openSquashDescriptionEditor(ctx, { revision, parentRev: intoRevision }, message);
         return;
     }
 
@@ -242,33 +260,40 @@ async function performSquashRevision(
     );
 }
 
-async function openSquashDescriptionEditor(
+export async function openSquashDescriptionEditor(
     ctx: CommandContext,
-    revision: string,
-    sourceDesc: string,
-    parentRev: string,
-    parentDesc: string,
-) {
-    const combined = `${parentDesc.trim()}\n\n${sourceDesc.trim()}`;
+    meta: SquashMeta,
+    message: string,
+): Promise<void> {
     const hostFs = ctx.host.system?.fs;
     if (!hostFs) {
         throw new Error('Host filesystem not available');
     }
 
     const storageDir = getSquashStorageDir(ctx.repo.rootUri.fsPath, hostFs.tempDir);
+    const normRoot = path.normalize(ctx.repo.rootUri.fsPath).toLowerCase();
     const squashMsgPath = path.join(storageDir, 'SQUASH_MSG');
-    await hostFs.mkdir(storageDir, { recursive: true });
+    const squashMsgUri = Uri.file(squashMsgPath);
+    if (
+        inProgressSquashOperations.has(normRoot) ||
+        ctx.host.documents.getOpenDocumentUris?.().some((uri) => uri.toString() === squashMsgUri.toString())
+    ) {
+        throw new Error('Finish the pending squash before starting another.');
+    }
 
-    const content = `${combined}\n\nJJ: Please enter the commit message for your changes.\nJJ: Lines starting with "JJ:" will be ignored.\nJJ: When finished, save this file to complete the squash, or click the checkmark button in the editor title.`;
+    const content = meta.descendantCommitIds
+        ? message
+        : `${message}\n\nJJ: Please enter the commit message for your changes.\nJJ: Lines starting with "JJ:" will be ignored.\nJJ: When finished, save this file to complete the squash, or click the checkmark button in the editor title.`;
 
-    await hostFs.writeTextFile(squashMsgPath, content);
-    await ctx.host.nav.openFile(Uri.file(squashMsgPath));
-
-    const meta: SquashMeta = {
-        revision,
-        parentRev,
-    };
-    await hostFs.writeTextFile(path.join(storageDir, 'SQUASH_META.json'), JSON.stringify(meta));
+    inProgressSquashOperations.add(normRoot);
+    try {
+        await hostFs.mkdir(storageDir, { recursive: true });
+        await hostFs.writeTextFile(squashMsgPath, content);
+        await hostFs.writeTextFile(path.join(storageDir, 'SQUASH_META.json'), JSON.stringify(meta));
+        await ctx.host.nav.openFile(squashMsgUri, { preview: false });
+    } finally {
+        inProgressSquashOperations.delete(normRoot);
+    }
 }
 
 export interface CompleteSquashRevisionPayload {
@@ -290,11 +315,11 @@ export async function completeSquashRevisionCommand(
     const msgPath = path.join(storageDir, 'SQUASH_MSG');
     const msgUri = Uri.file(msgPath);
 
-    if (inProgressCompletions.has(normRoot)) {
+    if (inProgressSquashOperations.has(normRoot)) {
         return;
     }
 
-    inProgressCompletions.add(normRoot);
+    inProgressSquashOperations.add(normRoot);
 
     try {
         const metaContent = await hostFs.readTextFile(metaPath);
@@ -303,33 +328,55 @@ export async function completeSquashRevisionCommand(
         if (!validation.success) {
             throw new Error('Invalid squash metadata.');
         }
-        const { revision, parentRev } = validation.data;
+        const { revision, parentRev, descendantCommitIds } = validation.data;
 
         await ctx.host.documents.saveIfDirty(msgUri);
 
         let rawMessage = payload?.message;
-        if (!rawMessage || rawMessage.trim().length === 0) {
-            rawMessage =
-                ctx.host.documents.getOpenDocumentText(msgUri) ?? (await hostFs.readTextFile(msgPath).catch(() => ''));
+        if (rawMessage === undefined || (!descendantCommitIds && rawMessage.trim().length === 0)) {
+            const openMessage = descendantCommitIds ? undefined : ctx.host.documents.getOpenDocumentText(msgUri);
+            rawMessage = openMessage ?? (await hostFs.readTextFile(msgPath));
         }
 
-        const finalMessage = rawMessage
-            .split('\n')
-            .filter((line) => !line.startsWith('JJ:'))
-            .join('\n')
-            .trim();
+        const finalMessage = descendantCommitIds
+            ? rawMessage
+            : rawMessage
+                  .split(/\r?\n/)
+                  .filter((line) => !line.startsWith('JJ:'))
+                  .join('\n')
+                  .trim();
 
-        if (finalMessage.length === 0) {
+        if (!descendantCommitIds && finalMessage.length === 0) {
             await ctx.host.ui.showWarning('Squash message is empty. Aborting.');
             return;
         }
 
+        if (descendantCommitIds) {
+            await ctx.repo.jj.snapshotWorkingCopy();
+            const expectedIds = new Set([parentRev, ...descendantCommitIds]);
+            const current = await ctx.repo.jj.getLog({
+                revision: `${parentRev}:: & ::visible_heads()`,
+                omitChanges: true,
+                skipLogEntryCache: true,
+            });
+            if (current.length !== expectedIds.size || current.some((entry) => !expectedIds.has(entry.commit_id))) {
+                throw new Error('The selected change or its descendants changed. Run Squash Descendants again.');
+            }
+        }
+
+        // If a reviewed head becomes hidden before jj starts, resolve no destination.
+        const intoRevision = descendantCommitIds
+            ? `coalesce(heads(${revision}) ~ ::visible_heads(), ${parentRev} & ::visible_heads()) & ${parentRev}`
+            : parentRev;
         await ctx.host.ui.withProgress('Squashing revision...', () =>
-            ctx.repo.jj.squashRevision({ revision, intoRevision: parentRev, message: finalMessage }),
+            ctx.repo.jj.squashRevision({ revision, intoRevision, message: finalMessage }),
         );
 
         await ctx.repo.refresh({ reason: 'after complete squash revision' });
-        await ctx.host.ui.showInformation('Squash completed.');
+        if (descendantCommitIds) {
+            await ctx.host.commands.executeCommand('jj-view.refreshGraph');
+        }
+        void ctx.host.ui.showInformation('Squash completed.');
     } catch (e: unknown) {
         if (e && typeof e === 'object' && 'code' in e && e.code === 'ENOENT') {
             await showJjError(ctx.host.ui, e, 'No pending squash operation found.', ctx.repo.jj, ctx.log);
@@ -339,7 +386,10 @@ export async function completeSquashRevisionCommand(
     } finally {
         await hostFs.unlink(metaPath).catch(() => {});
         await hostFs.unlink(msgPath).catch(() => {});
-        await ctx.host.nav.closeTab(msgUri);
-        inProgressCompletions.delete(normRoot);
+        try {
+            await ctx.host.nav.closeTab(msgUri);
+        } finally {
+            inProgressSquashOperations.delete(normRoot);
+        }
     }
 }

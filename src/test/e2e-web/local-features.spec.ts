@@ -54,6 +54,38 @@ test('describes a graph revision and persists hover-action visibility', async ({
     );
 });
 
+test('opens the combined description editor before squashing descendants', async ({ page, server, testRepo }) => {
+    testRepo.describe('parent summary');
+    const parent = testRepo.getChangeId('@');
+    testRepo.new([], 'child summary');
+    testRepo.writeFile('child.txt', 'child content');
+    const child = testRepo.getChangeId('@');
+
+    await page.goto(server.serverUrl);
+    await waitForScmReady(page);
+    await page.locator(`.commit-row[data-change-id="${parent}"]`).click({ button: 'right' });
+    await page.getByTestId('menu-item-jj-view.squashDescendants').click();
+    await page.getByTestId('notification-action-Squash').click();
+
+    const editor = page.getByRole('tab', { name: /SQUASH_MSG/ });
+    await expect(editor).toBeVisible();
+    const content = page.getByTestId('file-content-container').locator('diffs-container');
+    await expect(content).toContainText('parent summary');
+    await expect(content).toContainText('child summary');
+    expect(testRepo.getDescription(parent)).toBe('parent summary');
+
+    await content.getByText('child summary', { exact: true }).click();
+    await page.keyboard.press('End');
+    await page.keyboard.type(' updated');
+    await expect(content).toContainText('child summary updated');
+
+    await page.getByTestId('editor-title-action-jj-view.completeSquashRevision').click();
+    await expect.poll(() => testRepo.getDescription(parent)).toBe('parent summary\n\nchild summary updated');
+    expect(testRepo.getLog('all()', 'change_id')).not.toContain(child);
+    expect(testRepo.getFileContent(parent, 'child.txt')).toBe('child content');
+    await expect(editor).toHaveCount(0);
+});
+
 test('double-clicking graph items keeps details tabs open', async ({ page, server, testRepo }) => {
     testRepo.writeFile('first.txt', 'first content\n');
     testRepo.describe('first graph item');

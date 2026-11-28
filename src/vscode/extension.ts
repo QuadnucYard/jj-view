@@ -11,7 +11,7 @@ import type { CodeForgeProvider } from '../core/code-forge-provider';
 import type { CodeForgeProviderFactory } from '../core/code-forge-provider-factory';
 import { CodeForgeRegistry } from '../core/code-forge-registry';
 import type { CodeForgeService } from '../core/code-forge-service';
-import { getSquashStorageDir, isSquashInProgress } from '../core/commands/squash-revision';
+import { getSquashEditorScope, getSquashStorageDir, isSquashInProgress } from '../core/commands/squash-revision';
 import { CommentsManager } from '../core/comments-manager';
 import { GerritProvider } from '../core/gerrit-provider';
 import { GitHubProvider } from '../core/github-provider';
@@ -372,24 +372,20 @@ export async function activate(context: vscode.ExtensionContext): Promise<Api> {
     context.subscriptions.push(
         vscode.window.tabGroups.onDidChangeTabs(async (e) => {
             for (const tab of e.closed) {
-                if (tab.input instanceof vscode.TabInputText && path.basename(tab.input.uri.fsPath) === 'SQUASH_MSG') {
-                    const focused = repositoryManager.focusedRepository;
-                    if (!focused) {
-                        return;
-                    }
-                    const storageDir = getSquashStorageDir(focused.jj.workspaceRoot);
-                    const metaPath = path.join(storageDir, 'SQUASH_META.json');
-
-                    try {
-                        await fs.access(metaPath);
-                        if (isSquashInProgress(focused.jj.workspaceRoot)) {
-                            return;
-                        }
-
-                        await vscode.commands.executeCommand('jj-view.completeSquashRevision');
-                    } catch {
-                        // No pending squash, ignore
-                    }
+                if (!(tab.input instanceof vscode.TabInputText)) {
+                    continue;
+                }
+                const tempDir = hostEnvironment.system.fs.tempDir;
+                const owner = getSquashEditorScope(repositoryManager.repositories, tab.input.uri, tempDir)?.repo;
+                if (!owner || isSquashInProgress(owner.rootUri.fsPath)) {
+                    continue;
+                }
+                const storageDir = getSquashStorageDir(owner.rootUri.fsPath, tempDir);
+                try {
+                    await fs.access(path.join(storageDir, 'SQUASH_META.json'));
+                    await vscode.commands.executeCommand('jj-view.completeSquashRevision', tab.input.uri);
+                } catch {
+                    // No pending squash, ignore
                 }
             }
         }),

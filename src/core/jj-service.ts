@@ -1712,8 +1712,8 @@ export class JjService {
         if (useDestinationMessage) {
             args.push('-u');
         }
-        if (message) {
-            args.push('-m', message);
+        if (message !== undefined) {
+            args.push(`--message=${message}`);
         }
         if (filesets.length > 0) {
             args.push('--', ...filesets);
