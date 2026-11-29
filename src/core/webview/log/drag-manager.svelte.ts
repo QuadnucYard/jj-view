@@ -58,6 +58,7 @@ function getPressedKeyProperty(e: KeyboardEvent, isPressed: boolean): keyof Pres
 export class DragManager {
     activeDragItem = $state<DragItem | null>(null);
     activeDropTarget = $state<DropTarget | null>(null);
+    dropTargetBounds = $state.raw<DOMRectReadOnly | null>(null);
     pointerPos = $state<{ x: number; y: number }>({ x: 0, y: 0 });
     pressedKeys = $state<PressedKeysState>({ ...initialKeys });
 
@@ -107,6 +108,17 @@ export class DragManager {
         return true;
     }
 
+    updateDropTarget = () => {
+        if (!this.isDragging) {
+            return;
+        }
+        const { x, y } = this.pointerPos;
+        const dropEl = document.elementFromPoint(x, y)?.closest('[data-drop-change-id]');
+        const changeId = dropEl?.getAttribute('data-drop-change-id');
+        this.activeDropTarget = changeId ? { type: 'commit', changeId } : null;
+        this.dropTargetBounds = dropEl?.getBoundingClientRect() ?? null;
+    };
+
     draggable = (node: HTMLElement, getItem: () => DragItem | null) => {
         let startX = 0;
         let startY = 0;
@@ -127,19 +139,7 @@ export class DragManager {
             }
 
             this.pointerPos = { x: e.clientX, y: e.clientY };
-
-            const el = document.elementFromPoint(e.clientX, e.clientY);
-            const dropEl = el?.closest('[data-drop-change-id]');
-            if (dropEl) {
-                const changeId = dropEl.getAttribute('data-drop-change-id');
-                if (changeId) {
-                    this.activeDropTarget = { type: 'commit', changeId };
-                } else {
-                    this.activeDropTarget = null;
-                }
-            } else {
-                this.activeDropTarget = null;
-            }
+            this.updateDropTarget();
         };
 
         const handlePointerUp = () => {
@@ -156,6 +156,7 @@ export class DragManager {
             this.stopPointerTracking = undefined;
             this.activeDragItem = null;
             this.activeDropTarget = null;
+            this.dropTargetBounds = null;
             this.resetKeys();
             window.removeEventListener('pointermove', handlePointerMove);
             window.removeEventListener('pointerup', handlePointerUp);

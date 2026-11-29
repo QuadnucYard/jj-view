@@ -76,40 +76,28 @@ function scrollToCommit(changeId: string) {
 
 const sender = useRpcSender<LogViewToHostMessage>(LogViewToHostMessageSchema);
 
-let overlayEl = $state<HTMLElement | null>(null);
+let overlayWidth = $state(0);
+let overlayHeight = $state(0);
+let viewportWidth = $state(0);
+let viewportHeight = $state(0);
 
 const overlayPos = $derived.by(() => {
-    if (!dragManager.activeDragItem) {
-        return { left: 0, top: 0 };
+    if (!dragManager.isDragging || !overlayHeight) {
+        return undefined;
     }
-    // Track modifier and pressed key changes so clamping recalculates when card dimension changes in place
-    void dragManager.activeModifier;
-    void dragManager.pressedKeys;
-
-    const isCommit = dragManager.activeDragItem.type === 'commit';
-    const offsetX = isCommit ? -5 : -10;
-    const offsetY = isCommit ? -24 : -11;
-    let x = dragManager.pointerPos.x + offsetX;
-    let y = dragManager.pointerPos.y + offsetY;
-
-    if (overlayEl && typeof window !== 'undefined') {
-        const rect = overlayEl.getBoundingClientRect();
-        const maxX = window.innerWidth - rect.width - 8;
-        const maxY = window.innerHeight - rect.height - 8;
-        if (x > maxX) {
-            x = Math.max(8, maxX);
-        }
-        if (y > maxY) {
-            y = Math.max(8, maxY);
-        }
-        if (x < 8) {
-            x = 8;
-        }
-        if (y < 8) {
-            y = 8;
-        }
+    const gap = 8;
+    const { x, y } = dragManager.pointerPos;
+    const target = dragManager.dropTargetBounds;
+    const left = Math.max(gap, Math.min(x + gap, viewportWidth - overlayWidth - gap));
+    const below = (target?.bottom ?? y) + gap;
+    if (below + overlayHeight <= viewportHeight - gap) {
+        return { left, top: below };
     }
-    return { left: x, top: y };
+    const above = (target?.top ?? y) - overlayHeight - gap;
+    if (above >= gap) {
+        return { left, top: above };
+    }
+    return undefined;
 });
 
 const dragManager = new DragManager((item, target, modifier) => {
@@ -369,6 +357,9 @@ function handleGraphAction(action: string, payload: ActionPayload) {
 </script>
 
 <svelte:window
+    bind:innerWidth={viewportWidth}
+    bind:innerHeight={viewportHeight}
+    onresize={dragManager.updateDropTarget}
     onkeydown={(e) => {
         dragManager.handleKeyDown(e);
         if (e.key === 'Escape') {
@@ -428,6 +419,7 @@ function handleGraphAction(action: string, payload: ActionPayload) {
         <div
             class="scroll-container"
             bind:this={scrollContainer}
+            onscroll={dragManager.updateDropTarget}
             onclick={(e) => {
                 if (e.target === e.currentTarget) {
                     selectedCommitIds = new Set();
@@ -457,10 +449,12 @@ function handleGraphAction(action: string, payload: ActionPayload) {
         <!-- Floating Drag Preview Overlay -->
         {#if dragManager.activeDragItem}
             <div
-                bind:this={overlayEl}
+                bind:offsetWidth={overlayWidth}
+                bind:offsetHeight={overlayHeight}
                 class="drag-preview-overlay"
-                style:left={`${overlayPos.left}px`}
-                style:top={`${overlayPos.top}px`}
+                style:left={overlayPos ? `${overlayPos.left}px` : '0px'}
+                style:top={overlayPos ? `${overlayPos.top}px` : '0px'}
+                style:visibility={overlayPos ? undefined : 'hidden'}
             >
                 {#if dragManager.activeDragItem.type === 'bookmark'}
                     <div class="bookmark-preview-wrapper">
@@ -574,12 +568,15 @@ function handleGraphAction(action: string, payload: ActionPayload) {
 
     .drag-preview-overlay {
         position: fixed;
+        width: max-content;
+        max-width: calc(100vw - 16px);
         pointer-events: none;
         z-index: 10000;
         will-change: left, top;
     }
 
     .bookmark-preview-wrapper {
+        display: flex;
         cursor: grabbing;
         opacity: 1;
         box-shadow: 0 4px 8px color-mix(in srgb, var(--vscode-widget-shadow, var(--vscode-foreground)) 20%, transparent);

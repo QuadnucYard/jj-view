@@ -209,6 +209,8 @@ categories:
     cursor overlays during frame-by-frame screenshot recording
     (`recordInteractionFlow`) so `page.screenshot()` captures exact
     deterministic states on every frame.
+-   **Assert Floating UI Clearance**: When an overlay must leave its target visible,
+    assert disjoint bounding boxes for each placement and after viewport clamping.
 -   **Deterministic Timestamp Tests**: Pin the browser locale, time zone, and
     clock. Assert localized text and compare machine-readable timestamps by instant.
 -   **Fit Optional Inline Content Without Changing Layout**: Measure it outside normal flow so hiding or revealing it cannot rewrap primary content. Verify both resize directions.
