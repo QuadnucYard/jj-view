@@ -82,3 +82,51 @@ test('keeps the graph drop target visible while dragging a commit', async ({ pag
 
     expect(pageErrors).toEqual([]);
 });
+
+test('keeps bookmark and tag previews under the pointer', async ({ page, server, testRepo }) => {
+    testRepo.writeFile('source.txt', 'source');
+    testRepo.describe('ref source');
+    testRepo.bookmark('drag-bookmark', '@');
+    testRepo.tag('drag-tag', '@');
+    testRepo.new();
+    testRepo.describe('ref destination');
+
+    await page.goto(server.serverUrl);
+    await waitForScmReady(page);
+
+    const source = page.getByRole('option', { name: /ref source/ });
+    const target = page.getByRole('option', { name: /ref destination/ });
+    const preview = page.locator('.drag-preview-overlay');
+    const destination = await target.boundingBox();
+    if (!destination) {
+        throw new Error('Missing graph drop target bounds');
+    }
+
+    await recordGifFlow(
+        page,
+        async (capture) => {
+            for (const name of ['drag-bookmark', 'drag-tag']) {
+                await source.getByText(name, { exact: true }).hover();
+                await capture();
+                await page.mouse.down();
+                try {
+                    const x = Math.round(destination.x + destination.width / 2);
+                    for (const inset of [8, 18]) {
+                        const y = Math.round(destination.y + inset);
+                        await page.mouse.move(x, y, { steps: 5 });
+                        await expect(preview).toHaveText(name);
+                        await expect(preview).toHaveCSS('left', `${x - 10}px`);
+                        await expect(preview).toHaveCSS('top', `${y - 11}px`);
+                        await capture();
+                    }
+                    await page.screenshot({ path: path.join(ARTIFACT_DIR, `graph-drag-preview-${name}.png`) });
+                } finally {
+                    await page.keyboard.press('Escape');
+                    await page.mouse.up();
+                }
+                await expect(preview).toHaveCount(0);
+            }
+        },
+        { outputPath: path.join(ARTIFACT_DIR, 'graph-ref-drag-preview.gif') },
+    );
+});

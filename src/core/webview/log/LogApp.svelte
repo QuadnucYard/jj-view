@@ -84,13 +84,21 @@ let viewportWidth = $state(0);
 let viewportHeight = $state(0);
 
 const overlayPos = $derived.by(() => {
-    if (!dragManager.isDragging || !overlayHeight) {
+    const item = dragManager.activeDragItem;
+    if (!item || !overlayHeight) {
         return undefined;
     }
     const gap = 8;
     const { x, y } = dragManager.pointerPos;
+    const maxLeft = viewportWidth - overlayWidth - gap;
+    if (item.type !== 'commit') {
+        return {
+            left: Math.max(gap, Math.min(x - 10, maxLeft)),
+            top: Math.max(gap, Math.min(y - 11, viewportHeight - overlayHeight - gap)),
+        };
+    }
     const target = dragManager.dropTargetBounds;
-    const left = Math.max(gap, Math.min(x + gap, viewportWidth - overlayWidth - gap));
+    const left = Math.max(gap, Math.min(x + gap, maxLeft));
     const below = (target?.bottom ?? y) + gap;
     if (below + overlayHeight <= viewportHeight - gap) {
         return { left, top: below };
