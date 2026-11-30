@@ -9,37 +9,11 @@ import { formatCommitTimestamp } from '../utils/time-utils';
 let { person, label, locale }: PersonInfoProps = $props();
 
 const relativeTimeFormatter = $derived(new Intl.RelativeTimeFormat(locale, { numeric: 'auto' }));
-const displayStrings = $derived(person ? getPersonDisplayStrings(person, relativeTimeFormatter) : null);
+const displayStrings = $derived(
+    person ? getPersonDisplayStrings(person, { formatter: relativeTimeFormatter, useWeeks: false }) : null,
+);
 const timestamp = $derived(person ? formatCommitTimestamp(person.timestamp, locale) : '');
 const relativeTime = $derived(displayStrings?.relTime === person?.timestamp ? undefined : displayStrings?.relTime);
-
-let timestampRow = $state<HTMLSpanElement>();
-let timeValue = $state<HTMLSpanElement>();
-let age = $state<HTMLSpanElement>();
-let showAge = $state(false);
-
-$effect(() => {
-    const row = timestampRow;
-    const value = timeValue;
-    const relative = age;
-    if (!row || !value || !relative) {
-        showAge = false;
-        return;
-    }
-
-    const measure = () => {
-        const rowWidth = row.getBoundingClientRect().width;
-        const valueWidth = value.getBoundingClientRect().width;
-        const relativeWidth = relative.getBoundingClientRect().width;
-        showAge = valueWidth + relativeWidth <= rowWidth;
-    };
-    const observer = new ResizeObserver(measure);
-    observer.observe(row);
-    observer.observe(value);
-    observer.observe(relative);
-    measure();
-    return () => observer.disconnect();
-});
 </script>
 
 {#if person && displayStrings}
@@ -56,17 +30,11 @@ $effect(() => {
         {#if timestamp}
             <span class="timestamp" lang={relativeTimeFormatter.resolvedOptions().locale}>
                 <span aria-hidden="true" class="dot-separator">•</span>
-                <span class="time-row" bind:this={timestampRow}>
-                    <span class="time-value" bind:this={timeValue}>
-                        <time dateTime={person.timestamp} class="time" dir="auto" title={showAge ? undefined : relativeTime}>
-                            {timestamp}
-                        </time>
-                        {#if relativeTime}
-                            <span class="relative-time" class:visible={showAge} bind:this={age}>
-                                <bdi>({relativeTime})</bdi>
-                            </span>
-                        {/if}
-                    </span>
+                <span class="time-row">
+                    <time dateTime={person.timestamp} dir="auto">{relativeTime ?? timestamp}</time>
+                    {#if relativeTime}
+                        <bdi>({timestamp})</bdi>
+                    {/if}
                 </span>
             </span>
         {/if}
@@ -76,7 +44,7 @@ $effect(() => {
 <style>
     .person-info {
         display: flex;
-        align-items: center;
+        align-items: baseline;
         font-size: 12px;
         line-height: 1.5;
         gap: 2px;
@@ -129,33 +97,16 @@ $effect(() => {
 
     .time-row {
         display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        column-gap: 5px;
         flex: 1;
         min-width: 0;
-        overflow: clip;
-    }
-
-    .time-value {
-        position: relative;
-        min-width: 0;
-    }
-
-    .time {
         color: var(--vscode-descriptionForeground);
         overflow-wrap: anywhere;
     }
 
-    .relative-time {
-        position: absolute;
-        inset-block-start: 0;
-        inset-inline-start: 100%;
-        inline-size: max-content;
-        visibility: hidden;
-        color: var(--vscode-descriptionForeground);
-        padding-inline-start: 5px;
-        white-space: nowrap;
-    }
-
-    .relative-time.visible {
-        visibility: visible;
+    .time-row > * {
+        min-width: 0;
     }
 </style>

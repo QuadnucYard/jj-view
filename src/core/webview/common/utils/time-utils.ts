@@ -23,10 +23,15 @@ export function formatCommitTimestamp(timestamp: string, locale?: string): strin
     return formatter.format(date);
 }
 
+export interface RelativeTimeOptions {
+    formatter?: Intl.RelativeTimeFormat;
+    useWeeks?: boolean;
+}
+
 export function getRelativeTimeString(
     timestamp: string | number,
     now: number = Date.now(),
-    formatter?: Intl.RelativeTimeFormat,
+    { formatter, useWeeks = true }: RelativeTimeOptions = {},
 ): string {
     const time = typeof timestamp === 'number' ? timestamp : new Date(timestamp).getTime();
     if (Number.isNaN(time)) {
@@ -48,7 +53,7 @@ export function getRelativeTimeString(
     const minutes = Math.floor(seconds / 60);
     const hours = Math.floor(minutes / 60);
     const days = Math.floor(hours / 24);
-    const weeks = Math.floor(days / 7);
+    const weeks = useWeeks ? Math.floor(days / 7) : 0;
     const months = Math.floor(seconds / SECONDS_PER_MONTH);
     const years = Math.floor(seconds / SECONDS_PER_YEAR);
     for (const [x, unit] of [

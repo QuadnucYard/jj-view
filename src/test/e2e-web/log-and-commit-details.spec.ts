@@ -56,7 +56,7 @@ test('keeps an omitted-history marker clear of the next graph node', async ({ pa
 test.describe('Commit Details timestamps', () => {
     test.use({ locale: 'zh-CN', timezoneId: 'Asia/Shanghai' });
 
-    test('shows localized author and committer times and adapts relative ages to pane width', async ({
+    test('shows localized author and committer ages first and adapts exact times to pane width', async ({
         page,
         server,
         testRepo,
@@ -78,7 +78,7 @@ test.describe('Commit Details timestamps', () => {
                 pageErrors.push(error);
             }
         });
-        await page.clock.setFixedTime(new Date('2024-06-18T07:09:00Z'));
+        await page.clock.setFixedTime(new Date('2024-06-22T07:08:30Z'));
         await page.goto(server.serverUrl);
         await waitForScmReady(page);
 
@@ -88,8 +88,19 @@ test.describe('Commit Details timestamps', () => {
         const committerRow = people.locator('.person-info').filter({ hasText: 'Committer:' });
         const author = authorRow.locator('time');
         const committer = committerRow.locator('time');
-        const authorAge = authorRow.getByText('(3天前)', { exact: true });
-        const committerAge = committerRow.getByText('(3天前)', { exact: true });
+        const authorDateTime = '2024年6月15日 GMT+8 15:08:09';
+        const committerDateTime = '2024年6月15日 GMT+8 15:08:42';
+        const authorAbsolute = authorRow.locator('time + bdi');
+        const committerAbsolute = committerRow.locator('time + bdi');
+        const authorTimestampsWrap = () =>
+            authorRow.locator('.time-row').evaluate((row) => {
+                const age = row.querySelector('time');
+                const absolute = row.querySelector('bdi');
+                if (!age || !absolute) {
+                    return undefined;
+                }
+                return absolute.getBoundingClientRect().top >= age.getBoundingClientRect().bottom;
+            });
 
         await recordGifFlow(
             page,
@@ -98,12 +109,13 @@ test.describe('Commit Details timestamps', () => {
                 await page.screenshot({ path: path.join(ARTIFACT_DIR, 'commit-details-timestamps-log.png') });
                 await capture();
                 await commit.click();
-                await expect(author).toHaveText('2024年6月15日 GMT+8 15:08:09');
-                await expect(committer).toHaveText('2024年6月15日 GMT+8 15:08:42');
+                await expect(author).toHaveText('7天前');
+                await expect(committer).toHaveText('6天前');
                 expect(Date.parse((await author.getAttribute('datetime')) ?? '')).toBe(Date.parse(authorTime));
                 expect(Date.parse((await committer.getAttribute('datetime')) ?? '')).toBe(Date.parse(commitTime));
-                await expect(authorAge).toBeVisible();
-                await expect(committerAge).toBeVisible();
+                await expect(authorAbsolute).toHaveText(`(${authorDateTime})`);
+                await expect(committerAbsolute).toHaveText(`(${committerDateTime})`);
+                await expect.poll(authorTimestampsWrap).toBe(false);
                 await expect(page.locator('html')).toHaveAttribute('data-theme', 'pierre-dark-soft');
                 await page.screenshot({ path: path.join(ARTIFACT_DIR, 'commit-details-timestamps-dark.png') });
                 await capture();
@@ -115,16 +127,14 @@ test.describe('Commit Details timestamps', () => {
                 await page.setViewportSize({ width: 560, height: 680 });
                 await expect(author).toBeInViewport({ ratio: 1 });
                 await expect(committer).toBeInViewport({ ratio: 1 });
-                await expect(authorAge).toBeHidden();
-                await expect(committerAge).toBeHidden();
-                await expect(author).toHaveAttribute('title', '3天前');
-                await expect(committer).toHaveAttribute('title', '3天前');
+                await expect(authorAbsolute).toBeInViewport({ ratio: 1 });
+                await expect(committerAbsolute).toBeInViewport({ ratio: 1 });
+                await expect.poll(authorTimestampsWrap).toBe(true);
                 expect(await people.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
                 await page.screenshot({ path: path.join(ARTIFACT_DIR, 'commit-details-timestamps-light.png') });
 
                 await page.setViewportSize({ width: 1280, height: 720 });
-                await expect(authorAge).toBeVisible();
-                await expect(committerAge).toBeVisible();
+                await expect.poll(authorTimestampsWrap).toBe(false);
             },
             { outputPath: path.join(ARTIFACT_DIR, 'commit-details-timestamps.gif') },
         );

@@ -2,7 +2,7 @@
  * Copyright 2026 Google LLC
  * SPDX-License-Identifier: Apache-2.0
  */
-import { getRelativeTimeString } from './time-utils';
+import { getRelativeTimeString, type RelativeTimeOptions } from './time-utils';
 
 export interface PersonInfoProps {
     person?: { name: string; email: string; timestamp: string };
@@ -20,7 +20,7 @@ export interface PersonDisplayStrings {
 
 export function getPersonDisplayStrings(
     person: { name: string; email: string; timestamp: string },
-    relativeTimeFormatter?: Intl.RelativeTimeFormat,
+    relativeTimeOptions?: RelativeTimeOptions,
 ): PersonDisplayStrings {
     const hasName = !!person.name && person.name !== '•';
     const hasEmail = !!person.email;
@@ -31,7 +31,7 @@ export function getPersonDisplayStrings(
     const fullTime = new Date(person.timestamp).toLocaleString();
     let relTime = person.timestamp;
     try {
-        relTime = getRelativeTimeString(person.timestamp, undefined, relativeTimeFormatter);
+        relTime = getRelativeTimeString(person.timestamp, undefined, relativeTimeOptions);
     } catch {
         // fallback to just rendering the timestamp string
     }

@@ -28,6 +28,17 @@ describe('time-utils tests', () => {
             expect(getRelativeTimeString('2026-02-09T12:34:56.000Z', now)).toBe('1 day ago');
         });
 
+        it('keeps day precision below one month when weeks are disabled', () => {
+            const formatter = new Intl.RelativeTimeFormat('en', { numeric: 'auto' });
+            const options = { formatter, useWeeks: false };
+            const dayMs = 24 * 60 * 60 * 1000;
+            expect(getRelativeTimeString(now - 6 * dayMs, now, options)).toBe('6 days ago');
+            expect(getRelativeTimeString(now - 7 * dayMs, now, options)).toBe('7 days ago');
+            expect(getRelativeTimeString(now - 14 * dayMs, now, options)).toBe('14 days ago');
+            expect(getRelativeTimeString(now - 30 * dayMs, now, options)).toBe('30 days ago');
+            expect(getRelativeTimeString(now - 31 * dayMs, now, options)).toBe('last month');
+        });
+
         it('returns "just now" for zero diff or sub-second diff', () => {
             expect(getRelativeTimeString(now, now)).toBe('just now');
             expect(getRelativeTimeString(now - 500, now)).toBe('just now');
