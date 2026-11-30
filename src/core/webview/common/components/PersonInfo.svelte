@@ -10,7 +10,7 @@ let { person, label, locale }: PersonInfoProps = $props();
 
 const relativeTimeFormatter = $derived(new Intl.RelativeTimeFormat(locale, { numeric: 'auto' }));
 const displayStrings = $derived(
-    person ? getPersonDisplayStrings(person, { formatter: relativeTimeFormatter, useWeeks: false }) : null,
+    person ? getPersonDisplayStrings(person, { formatter: relativeTimeFormatter, precision: 'fine' }) : null,
 );
 const timestamp = $derived(person ? formatCommitTimestamp(person.timestamp, locale) : '');
 const relativeTime = $derived(displayStrings?.relTime === person?.timestamp ? undefined : displayStrings?.relTime);

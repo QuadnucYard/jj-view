@@ -28,15 +28,32 @@ describe('time-utils tests', () => {
             expect(getRelativeTimeString('2026-02-09T12:34:56.000Z', now)).toBe('1 day ago');
         });
 
-        it('keeps day precision below one month when weeks are disabled', () => {
-            const formatter = new Intl.RelativeTimeFormat('en', { numeric: 'auto' });
-            const options = { formatter, useWeeks: false };
-            const dayMs = 24 * 60 * 60 * 1000;
-            expect(getRelativeTimeString(now - 6 * dayMs, now, options)).toBe('6 days ago');
-            expect(getRelativeTimeString(now - 7 * dayMs, now, options)).toBe('7 days ago');
-            expect(getRelativeTimeString(now - 14 * dayMs, now, options)).toBe('14 days ago');
-            expect(getRelativeTimeString(now - 30 * dayMs, now, options)).toBe('30 days ago');
-            expect(getRelativeTimeString(now - 31 * dayMs, now, options)).toBe('last month');
+        it('keeps fine elapsed precision around unit boundaries', () => {
+            const options = {
+                formatter: new Intl.RelativeTimeFormat('en', { numeric: 'auto' }),
+                precision: 'fine',
+            } as const;
+            const minute = 60_000;
+            const hour = 60 * minute;
+            const day = 24 * hour;
+            const year = 365.25 * day;
+            const month = year / 12;
+            const boundaries = [
+                [2 * minute, '119 seconds ago', '2 minutes ago'],
+                [2 * hour, '119 minutes ago', '2 hours ago'],
+                [2 * day, '47 hours ago', '2 days ago'],
+                [7 * day, '6 days ago', '7 days ago'],
+                [2 * month, '60 days ago', '2 months ago'],
+                [2 * year, '23 months ago', '2 years ago'],
+            ] as const;
+
+            for (const [age, before, at] of boundaries) {
+                expect(getRelativeTimeString(now - age + 1, now, options)).toBe(before);
+                expect(getRelativeTimeString(now - age, now, options)).toBe(at);
+            }
+            expect(getRelativeTimeString(now - 1_000, now, options)).toBe('1 second ago');
+            expect(getRelativeTimeString(now - 45 * day, now, options)).toBe('45 days ago');
+            expect(getRelativeTimeString(now - 18 * month, now, options)).toBe('18 months ago');
         });
 
         it('returns "just now" for zero diff or sub-second diff', () => {

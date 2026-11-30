@@ -25,13 +25,13 @@ export function formatCommitTimestamp(timestamp: string, locale?: string): strin
 
 export interface RelativeTimeOptions {
     formatter?: Intl.RelativeTimeFormat;
-    useWeeks?: boolean;
+    precision?: 'standard' | 'fine';
 }
 
 export function getRelativeTimeString(
     timestamp: string | number,
     now: number = Date.now(),
-    { formatter, useWeeks = true }: RelativeTimeOptions = {},
+    { formatter, precision = 'standard' }: RelativeTimeOptions = {},
 ): string {
     const time = typeof timestamp === 'number' ? timestamp : new Date(timestamp).getTime();
     if (Number.isNaN(time)) {
@@ -48,12 +48,13 @@ export function getRelativeTimeString(
         return typeof timestamp === 'number' ? new Date(timestamp).toLocaleString() : timestamp;
     }
 
-    // Display a single unit of time from seconds to years.
+    // Keep the finer unit until the next unit has two whole increments.
+    const minimumCount = precision === 'fine' ? 2 : 1;
     const seconds = Math.floor(diffMs / 1000);
     const minutes = Math.floor(seconds / 60);
     const hours = Math.floor(minutes / 60);
     const days = Math.floor(hours / 24);
-    const weeks = useWeeks ? Math.floor(days / 7) : 0;
+    const weeks = precision === 'fine' ? 0 : Math.floor(days / 7);
     const months = Math.floor(seconds / SECONDS_PER_MONTH);
     const years = Math.floor(seconds / SECONDS_PER_YEAR);
     for (const [x, unit] of [
@@ -65,7 +66,7 @@ export function getRelativeTimeString(
         [minutes, 'minute'],
         [seconds, 'second'],
     ] satisfies Array<[number, Intl.RelativeTimeFormatUnit]>) {
-        if (x > 0) {
+        if (x >= (unit === 'second' ? 1 : minimumCount)) {
             return formatter?.format(-x, unit) ?? `${x} ${unit}${x > 1 ? 's' : ''} ago`;
         }
     }
