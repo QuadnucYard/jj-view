@@ -8,7 +8,7 @@ import type { LoggerChannel } from '../../utils/output-channel';
 import { extractUriFromArgs } from '../commands/command-utils';
 import type { JjRepository } from '../jj-repository';
 import type { JjRepositoryManager } from '../jj-repository-manager';
-import { JjService, StaleWorkspaceError } from '../jj-service';
+import { ImmutableCommitError, JjService, StaleWorkspaceError } from '../jj-service';
 import { pathJoin } from '../path-utils';
 import { parseCommitDetailsUri, Uri } from '../uri-utils';
 import type { HostEnvironment, HostNavigation, HostUi } from './host-environment';
@@ -251,13 +251,23 @@ export async function showJjError(
 
     const SHOW_LOG = 'Show Log';
     const UPDATE_STALE = 'Update Stale Workspace';
+    const MODIFY_IMMUTABLE = 'Modify Immutable Commits';
     actions = [SHOW_LOG, ...actions];
     if (error instanceof StaleWorkspaceError) {
         actions.unshift(UPDATE_STALE);
     }
+    if (error instanceof ImmutableCommitError) {
+        actions.unshift(MODIFY_IMMUTABLE);
+    }
     const selection = await ui.showErrorMessage(fullMessage, ...actions);
 
-    if (selection === UPDATE_STALE && error instanceof StaleWorkspaceError) {
+    if (selection === MODIFY_IMMUTABLE && error instanceof ImmutableCommitError) {
+        try {
+            await ui.withProgress('Retrying with --ignore-immutable...', error.retryIgnoringImmutable);
+        } catch (retryError: unknown) {
+            await showJjError(ui, retryError, 'Failed to retry operation', jj, log);
+        }
+    } else if (selection === UPDATE_STALE && error instanceof StaleWorkspaceError) {
         try {
             await ui.withProgress('Updating stale workspace...', error.updateWorkspace);
         } catch (updateError: unknown) {

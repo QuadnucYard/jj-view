@@ -110,6 +110,58 @@ test.describe('Standalone Web Status Bar & Notifications', () => {
         await expect(toast).toHaveCount(0);
     });
 
+    test('retries an immutable commit mutation from its failure notification', async ({ page, server, testRepo }) => {
+        testRepo.describe('Protected change');
+        const target = testRepo.getChangeAndCommitId('@');
+        const originalParents = testRepo.getParents(target.changeId);
+        testRepo.new(undefined, 'Working copy');
+
+        await page.goto(server.serverUrl);
+        await waitForScmReady(page);
+
+        const targetRow = page.locator(`[data-change-id="${target.changeId}"]`);
+        const newBefore = page.getByTestId('menu-item-jj-view.newBefore');
+        const failure = page.getByTestId('notification-toast').filter({ hasText: 'is immutable' });
+        const retry = failure.getByRole('button', { name: 'Modify Immutable Commits' });
+        const jjConfigDir = path.join(server.userDataDir, 'jj');
+
+        await recordGifFlow(
+            page,
+            async (capture) => {
+                await targetRow.click({ button: 'right' });
+                await expect(newBefore).toBeVisible();
+                await capture();
+
+                // The open menu reflects the old protection state while jj reads the new configuration.
+                fs.mkdirSync(jjConfigDir, { recursive: true });
+                fs.appendFileSync(
+                    path.join(jjConfigDir, 'config.toml'),
+                    `\nrevset-aliases."immutable_heads()" = 'commit_id("${target.commitId}")'\n`,
+                );
+                await newBefore.click();
+                await expect(retry).toBeVisible();
+                expect(testRepo.getParents(target.changeId)).toEqual(originalParents);
+                await retry.hover();
+                await page.screenshot({ path: path.join(ARTIFACT_DIR, 'immutable-retry-notification.png') });
+                await capture();
+
+                await page.evaluate(() => window.__JJ_VIEW_ENV__?.config.update?.('appearance.theme', 'pierre-light'));
+                await expect(page.locator('html')).toHaveAttribute('data-theme', 'pierre-light');
+                await page.screenshot({ path: path.join(ARTIFACT_DIR, 'immutable-retry-notification-light.png') });
+
+                await retry.click();
+                await expect(failure).toHaveCount(0);
+                await expect.poll(() => testRepo.getCommitId(target.changeId)).not.toBe(target.commitId);
+                const insertedChange = testRepo.getChangeId('@');
+                expect(testRepo.getParents(target.changeId)).toEqual([insertedChange]);
+                expect(testRepo.getParents(insertedChange)).toEqual(originalParents);
+                await expect(page.locator(`[data-change-id="${insertedChange}"]`)).toBeVisible();
+                await capture();
+            },
+            { outputPath: path.join(ARTIFACT_DIR, 'immutable-retry.gif') },
+        );
+    });
+
     test('should support configurable notification position', async ({ page, server }) => {
         await page.goto(server.serverUrl);
         await waitForScmReady(page);

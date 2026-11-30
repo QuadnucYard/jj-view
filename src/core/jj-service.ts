@@ -192,6 +192,7 @@ export interface JjServiceOptions {
     processTracker?: JjProcessTracker;
     system?: HostSystem;
     onWorkspaceUpdated?: () => Promise<void>;
+    onMutationRetried?: () => Promise<void>;
 }
 
 export class StaleWorkspaceError extends Error {
@@ -204,12 +205,23 @@ export class StaleWorkspaceError extends Error {
     }
 }
 
+export class ImmutableCommitError extends Error {
+    constructor(
+        cause: Error,
+        readonly retryIgnoringImmutable: () => Promise<void>,
+    ) {
+        super(cause.message, { cause });
+        this.name = 'ImmutableCommitError';
+    }
+}
+
 export interface JjRunOptions {
     timeout?: number;
     cwd?: string;
     trim?: boolean;
     useCachedSnapshot?: boolean;
     isMutation?: boolean;
+    ignoreImmutable?: boolean;
     label?: string;
 }
 
@@ -262,6 +274,7 @@ export class JjService {
     private readonly _schemas: ReturnType<typeof createJjOutputSchemas>;
     private readonly _getConfig?: JjServiceConfigProvider;
     private readonly _onWorkspaceUpdated?: () => Promise<void>;
+    private readonly _onMutationRetried?: () => Promise<void>;
     private _writeOperationCount = 0;
     private _lastWriteTime = 0;
     private _operationTimeouts = new Map<number, NodeJS.Timeout>();
@@ -293,6 +306,7 @@ export class JjService {
         this.binaryPath = options?.binaryPath ?? 'jj';
         this._getConfig = options?.getConfig;
         this._onWorkspaceUpdated = options?.onWorkspaceUpdated;
+        this._onMutationRetried = options?.onMutationRetried;
         this.processTracker = options?.processTracker;
         this.system = options?.system ?? new NodeHostSystem();
         this._pathPlatform =
@@ -622,7 +636,9 @@ export class JjService {
     // and prevent arbitrary command execution.
     private async run(command: string, args: string[], options: JjRunOptions = {}): Promise<string> {
         if (options.isMutation) {
-            return this.runMutation(() => this.runInternal(command, args, options));
+            return this.runRewritableMutation((ignoreImmutable) =>
+                this.runInternal(command, args, { ...options, ignoreImmutable }),
+            );
         }
         return this.runInternal(command, args, options);
     }
@@ -640,6 +656,9 @@ export class JjService {
         ];
         if (options.useCachedSnapshot) {
             globalArgs.push('--ignore-working-copy');
+        }
+        if (options.ignoreImmutable) {
+            globalArgs.push('--ignore-immutable');
         }
         return globalArgs;
     }
@@ -795,7 +814,7 @@ export class JjService {
                 const cwd = options.cwd ?? this.workspaceRoot;
                 formattedErr = /^Hint: Run `jj workspace update-stale` to (update|recover)/m.test(errStr)
                     ? new StaleWorkspaceError(message, () => this.updateStaleWorkspaceAt(cwd))
-                    : new Error(message);
+                    : new Error(message, { cause: err });
                 trackedProcess?.finish('failed', formattedErr, err.stdout, err.stderr, err.exitCode);
             } else {
                 formattedErr = err instanceof Error ? err : new Error(String(err));
@@ -1597,6 +1616,25 @@ export class JjService {
         }
     }
 
+    private async runRewritableMutation<T>(op: (ignoreImmutable: boolean) => Promise<T>): Promise<T> {
+        try {
+            return await this.runMutation(() => op(false));
+        } catch (error) {
+            // jj reports the root separately because even --ignore-immutable cannot rewrite it.
+            if (
+                error instanceof Error &&
+                error.cause instanceof ProcessExitError &&
+                /^Error: Commit [0-9a-f]+ is immutable\r?$/m.test(error.cause.stderr)
+            ) {
+                throw new ImmutableCommitError(error, async () => {
+                    await this.runMutation(() => op(true));
+                    await this._onMutationRetried?.();
+                });
+            }
+            throw error;
+        }
+    }
+
     /**
      * Atomic write operation for multiple files in a revision.
      * Serialized via a mutation queue to prevent divergent commits.
@@ -1606,7 +1644,7 @@ export class JjService {
             return;
         }
 
-        return this.runMutation(async () => {
+        return this.runRewritableMutation(async (ignoreImmutable) => {
             const hostPlatform = this.system.platform;
             const tempDir = await this.system.fs.mkdtemp(
                 pathJoin([this.system.fs.tempDir, 'jj-batch-edit-'], hostPlatform),
@@ -1646,7 +1684,7 @@ export class JjService {
                         '--',
                         ...fileList.map((f) => formatRootFileFileset(f.repoRelPath)),
                     ],
-                    { isMutation: true, label: 'setFilesContent' },
+                    { isMutation: true, ignoreImmutable, label: 'setFilesContent' },
                 );
             } finally {
                 await this.system.fs.rm(tempDir, { recursive: true, force: true }).catch(() => {});
@@ -2510,7 +2548,15 @@ export class JjService {
 
         const wantedContent = PatchHelper.applySelectedLines(baseContent, diffOutput, ranges);
 
-        await this.runPartialSquash(sources[0].commit_id, targets[0].commit_id, fileRelPath, wantedContent);
+        await this.runRewritableMutation((ignoreImmutable) =>
+            this.runPartialSquash(
+                sources[0].commit_id,
+                targets[0].commit_id,
+                fileRelPath,
+                wantedContent,
+                ignoreImmutable,
+            ),
+        );
     }
 
     private async runPartialSquash(
@@ -2518,6 +2564,7 @@ export class JjService {
         intoRev: string,
         filePath: string,
         wantedContent: string,
+        ignoreImmutable: boolean,
     ): Promise<void> {
         const hostPlatform = this.system.platform;
         const repoRelPath = normalizeRepoSeparators(await this.toRepoRelative(filePath), this._pathPlatform);
@@ -2550,7 +2597,7 @@ export class JjService {
                 formatRootFileFileset(repoRelPath),
             ];
 
-            await this.run('squash', args, { isMutation: true });
+            await this.runInternal('squash', args, { isMutation: true, ignoreImmutable });
         } finally {
             await this.system.fs.rm(tmpDir, { recursive: true, force: true }).catch(() => {});
         }

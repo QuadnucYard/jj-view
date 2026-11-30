@@ -54,6 +54,7 @@ export class JjRepository implements Disposable {
             processTracker,
             system: host.system,
             onWorkspaceUpdated: () => this.refresh({ reason: 'workspace updated' }),
+            onMutationRetried: () => this.refresh({ reason: 'retried immutable mutation' }),
         });
         this._codeForge = new CodeForgeService(rootUri.fsPath, this._jj, registry, host, outputChannel);
 

@@ -11,7 +11,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import type { ProcessExecOptions, ProcessResult } from '../core/host/host-system';
 import { NodeHostFs, NodeHostProcess, NodeHostSystem } from '../core/host/node-host-system';
 import { JjProcessTracker } from '../core/jj-process-tracker';
-import { formatRootFileFileset, JjService, NO_OP_LOGGER } from '../core/jj-service';
+import { formatRootFileFileset, ImmutableCommitError, JjService, NO_OP_LOGGER } from '../core/jj-service';
 import { normalizeDriveLetter } from '../core/uri-utils';
 import { ScopedSymlink, ScopedTempDir } from './scoped-helpers';
 import { buildGraph, ScopedTestRepo, TestRepo } from './test-repo';
@@ -1429,6 +1429,26 @@ log = "none()"
         // Verify that the batch write is recorded as a single atomic operation in the op log
         const nonSnapshotOps = ops.filter((op) => !op.description.includes('snapshot'));
         expect(nonSnapshotOps.length).toBe(1);
+    });
+
+    test('recreates scratch files when retrying an immutable file edit', async () => {
+        repo.writeFile('edit-me.txt', 'original');
+        repo.describe('protected');
+        const revision = repo.getChangeId('@');
+        repo.new();
+        repo.config('revset-aliases."immutable_heads()"', revision);
+
+        const edit = jjService.setFileContent(revision, 'edit-me.txt', 'updated');
+        const error = await edit.catch((error: unknown) => error);
+        expect(error).toBeInstanceOf(ImmutableCommitError);
+        if (!(error instanceof ImmutableCommitError)) {
+            throw error;
+        }
+        expect(repo.getFileContent(revision, 'edit-me.txt')).toBe('original');
+
+        await error.retryIgnoringImmutable();
+        expect(repo.getFileContent(revision, 'edit-me.txt')).toBe('updated');
+        await expect(jjService.describe('another edit', revision)).rejects.toBeInstanceOf(ImmutableCommitError);
     });
 
     test('squashPartialToParent handles new files (not in parent)', async () => {
