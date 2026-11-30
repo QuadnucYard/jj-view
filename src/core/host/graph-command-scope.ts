@@ -10,12 +10,20 @@ import type { HostCommands, HostDisposable } from './host-environment';
 const GRAPH_TOOLBAR_COMMANDS = ['undo', 'redo', 'abandon', 'newMergeChange', 'newBefore', 'workspaceAdd'] as const;
 
 /** Native view-title actions do not carry a repository URI. */
-export function registerGraphToolbarCommands(commands: HostCommands, manager: JjRepositoryManager): HostDisposable[] {
+export function registerGraphToolbarCommands(
+    commands: HostCommands,
+    manager: JjRepositoryManager,
+    getSelectedRevisions?: () => readonly string[],
+): HostDisposable[] {
     return GRAPH_TOOLBAR_COMMANDS.map((action) =>
         commands.registerCommand(`jj-view.graph.${action}`, async () => {
-            const repo = manager.focusedRepository;
+            const repo = manager.graphRepository;
             if (repo) {
-                await commands.executeCommand(`jj-view.${action}`, { graphRepositoryRoot: repo.rootUri });
+                const revisions =
+                    action === 'abandon' || action === 'newBefore' || action === 'newMergeChange'
+                        ? (getSelectedRevisions?.() ?? []).map((revision) => ({ revision }))
+                        : [];
+                await commands.executeCommand(`jj-view.${action}`, ...revisions, { graphRepositoryRoot: repo.rootUri });
             }
         }),
     );
@@ -41,5 +49,9 @@ export function extractGraphCommandScope(args: unknown[]): { args: unknown[]; ro
 
 /** A stale graph action must never fall back to another repository. */
 export function getGraphCommandRepository(manager: JjRepositoryManager, rootUri: Uri) {
+    const active = manager.graphRepository;
+    if (active?.rootUri.toString() === rootUri.toString()) {
+        return active;
+    }
     return manager.repositories.find((repo) => repo.rootUri.toString() === rootUri.toString());
 }

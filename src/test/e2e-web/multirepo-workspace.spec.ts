@@ -2,7 +2,9 @@
  * Copyright 2026 Google LLC
  * SPDX-License-Identifier: Apache-2.0
  */
+import * as os from 'node:os';
 import * as path from 'node:path';
+import { ScopedTempDir } from '../scoped-helpers';
 import { ScopedTestRepo } from '../test-repo';
 import { ARTIFACT_DIR, expect, recordGifFlow, test, waitForScmReady } from './standalone-fixture';
 
@@ -14,6 +16,9 @@ test.describe('Standalone Web Multirepo Workspace', () => {
         await waitForScmReady(page);
 
         const graph = page.locator('[data-testid="log-content"]');
+        await expect(graph.getByTestId('graph-repository-label')).toHaveText(path.basename(testRepo.path));
+        await expect(graph.getByRole('combobox', { name: 'Graph repository' })).toHaveCount(0);
+        await expect(graph.getByRole('combobox', { name: 'Graph workspace' })).toHaveValue('default');
         const normalize = (value: string) =>
             value.replace(/\\/g, '/').replace(/(^|\n)[A-Z]:/g, (drive) => drive.toLowerCase());
         await recordGifFlow(
@@ -37,30 +42,36 @@ test.describe('Standalone Web Multirepo Workspace', () => {
         );
     });
 
-    test('keeps graph focus within chosen repositories and restores workspace preferences', async ({
-        page,
-        server,
-        testRepo,
-    }) => {
+    test('chooses a repository then a workspace and restores repository focus', async ({ page, server, testRepo }) => {
         testRepo.writeFile('main.txt', 'main content\n');
         testRepo.describe('main repository work');
         testRepo.new();
         for (let i = 0; i < 18; i++) {
             testRepo.new(undefined, `main history ${i}`);
         }
+        using reviewDir = new ScopedTempDir(path.join(os.tmpdir(), 'jj-view-graph-workspace-'));
+        const review = testRepo.workspaceAdd('review', undefined, path.join(reviewDir.path, 'review-checkout'));
+        review.describe('review workspace work');
         using other = new ScopedTestRepo(path.join(testRepo.path, 'other-project'));
         other.init();
         other.writeFile('other.txt', 'other content\n');
         other.describe('other repository work');
         other.new();
+        const pageErrors: Error[] = [];
+        page.on('pageerror', (error) => {
+            if (!error.message.includes('agentapi binary not found')) {
+                pageErrors.push(error);
+            }
+        });
         await page.goto(server.serverUrl);
         await waitForScmReady(page);
         const graph = page.locator('[data-testid="log-content"]');
         const picker = graph.getByRole('combobox', { name: 'Graph repository' });
+        const workspace = graph.getByRole('combobox', { name: 'Graph workspace' });
         const follow = graph.getByRole('button', { name: 'Follow Editor' });
-        const scope = graph.locator('summary', { hasText: 'Repositories' });
-        const otherCheckbox = graph.getByRole('checkbox', { name: /other-project/ });
         await expect(picker.locator('option')).toHaveCount(2);
+        await expect(graph.getByRole('checkbox')).toHaveCount(0);
+        await expect(workspace.locator('option')).toHaveText(['default', 'review']);
         const mainPath = await picker.inputValue();
         const otherPath = await page.evaluate(
             () =>
@@ -86,6 +97,13 @@ test.describe('Standalone Web Multirepo Workspace', () => {
             page,
             async (capture) => {
                 await capture();
+                await workspace.selectOption('review');
+                await expect(graph.locator('.commit-row.working-copy')).toContainText('review workspace work');
+                await expect(picker).toHaveValue(mainPath);
+                await expect(page.getByTestId('scm-repository-section')).toHaveCount(2);
+                await capture();
+                await workspace.selectOption('default');
+                await expect(workspace).toHaveValue('default');
                 await page.evaluate(async (root) => {
                     const repo = window.__JJ_VIEW_REPO_MANAGER__?.repositories.find(
                         (repo) => repo.rootUri.fsPath === root,
@@ -99,27 +117,19 @@ test.describe('Standalone Web Multirepo Workspace', () => {
                 }, otherPath);
                 await expect(page.getByRole('tab', { name: /^other\.txt/ })).toBeVisible();
                 await expect(picker).toHaveValue(mainPath);
-                await follow.click();
-                await scope.click();
-                await otherCheckbox.uncheck();
-                await expect(scope).toHaveText('Repositories (1)');
-                await capture();
-                await scope.click();
-                // A commit-details editor from an excluded repo must also leave the graph alone.
-                await page.evaluate(async (root) => {
-                    const repo = window.__JJ_VIEW_REPO_MANAGER__?.repositories.find(
-                        (repo) => repo.rootUri.fsPath === root,
-                    );
-                    if (!repo || !window.__JJ_VIEW_ENV__) {
-                        throw new Error('Expected environment');
-                    }
-                    await window.__JJ_VIEW_ENV__.nav.openCommitDetails(repo.rootUri, '@');
-                }, otherPath);
-                await expect(picker).toHaveValue(mainPath);
                 await picker.selectOption(otherPath);
                 await expect(graph.locator('.commit-row').filter({ hasText: 'other repository work' })).toBeVisible();
-                await expect(scope).toHaveText('Repositories (2)');
-                await capture();
+                await expect(workspace).toHaveCount(0);
+                await expect(graph.getByTestId('graph-workspace-label')).toHaveText('default');
+                for (const theme of ['pierre-dark-soft', 'pierre-light']) {
+                    await page.evaluate(async (theme) => {
+                        await window.__JJ_VIEW_ENV__?.config.update?.('appearance.theme', theme);
+                    }, theme);
+                    await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+                    await graph.screenshot({ path: path.join(ARTIFACT_DIR, `repository-focus-${theme}.png`) });
+                    await capture();
+                }
+                await follow.click();
                 await page.evaluate(async (root) => {
                     const repo = window.__JJ_VIEW_REPO_MANAGER__?.repositories.find(
                         (repo) => repo.rootUri.fsPath === root,
@@ -145,19 +155,14 @@ test.describe('Standalone Web Multirepo Workspace', () => {
                 await waitForScmReady(page);
                 await expect(picker).toHaveValue(otherPath);
                 await expect(follow).toHaveAttribute('aria-pressed', 'true');
-                await scope.click();
-                for (const checkbox of await graph.getByRole('checkbox').all()) {
-                    await checkbox.uncheck();
-                }
-                await expect(graph.getByText('Choose repositories above to display the graph.')).toBeVisible();
-                await capture();
-                await scope.click();
                 await picker.selectOption(mainPath);
                 await expect(graph.locator('.commit-row').filter({ hasText: 'main repository work' })).toBeVisible();
-                await page.screenshot({ path: path.join(ARTIFACT_DIR, 'repository-focus.png'), fullPage: true });
+                await expect(workspace).toHaveValue('default');
+                await capture();
             },
             { outputPath: path.join(ARTIFACT_DIR, 'repository-focus.gif') },
         );
+        expect(pageErrors).toEqual([]);
     });
     test('should recursively discover nested sub-repositories using host fastwalk findFiles', async ({
         page,

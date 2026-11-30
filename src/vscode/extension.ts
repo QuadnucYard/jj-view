@@ -425,7 +425,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Api> {
             const focused = repositoryManager.focusedRepository;
             if (focused) {
                 const scm = scmProviders.get(focused.rootUri.fsPath);
-                if (scm?.repo === focused) {
+                if (scm && scm.repo === repositoryManager.graphRepository) {
                     scm.handleSelectionChange(ids);
                 }
             }
@@ -530,12 +530,6 @@ export async function activate(context: vscode.ExtensionContext): Promise<Api> {
             );
             void picker.restore();
 
-            if (repositoryManager.focusedRepository?.rootUri.fsPath === repo.rootUri.fsPath) {
-                logWebviewProvider.updateRepository(repo).catch((err) => {
-                    outputChannel.error('[Extension] Failed to update webview repository', toError(err));
-                });
-            }
-
             // Fire and forget: check if we should warn about git colocation
             checkGitColocation(repo.jj).catch((e) => {
                 outputChannel.error(`[Extension] Colocation check failed for ${repo.rootUri.fsPath}`, toError(e));
@@ -556,9 +550,15 @@ export async function activate(context: vscode.ExtensionContext): Promise<Api> {
             scmProviders.delete(repo.rootUri.fsPath);
             mergeProviders.get(repo.rootUri.fsPath)?.dispose();
             mergeProviders.delete(repo.rootUri.fsPath);
-            for (const workspace of await repositoryManager.releaseWorkspaceRepositories(repo)) {
-                mergeProviders.get(workspace.rootUri.fsPath)?.dispose();
-                mergeProviders.delete(workspace.rootUri.fsPath);
+            if (
+                !repositoryManager.repositories.some((other) =>
+                    repositoryManager.isSamePath(other.storePath, repo.storePath),
+                )
+            ) {
+                for (const workspace of await repositoryManager.releaseWorkspaceRepositories(repo)) {
+                    mergeProviders.get(workspace.rootUri.fsPath)?.dispose();
+                    mergeProviders.delete(workspace.rootUri.fsPath);
+                }
             }
             hostEnvironment.commands.setContextKey(
                 JjContextKey.HasRepository,
@@ -571,9 +571,6 @@ export async function activate(context: vscode.ExtensionContext): Promise<Api> {
     context.subscriptions.push(
         repositoryManager.onDidChangeFocusedRepository((repo) => {
             focusedRepoActiveProviderSub?.dispose();
-            logWebviewProvider.updateRepository(repo).catch((err) => {
-                outputChannel.error('[Extension] Failed to update webview repository', toError(err));
-            });
             if (repo) {
                 commitDetailsProvider.refresh().catch((err) => {
                     outputChannel.error('[Extension] Failed to refresh commit details for focused repo', toError(err));
@@ -605,9 +602,6 @@ export async function activate(context: vscode.ExtensionContext): Promise<Api> {
                 updateContextKeys(undefined);
                 hostEnvironment.commands.setContextKey(JjContextKey.ParentMutable, false);
                 hostEnvironment.commands.setContextKey(JjContextKey.HasChild, false);
-                logWebviewProvider.updateRepository(undefined).catch((err) => {
-                    outputChannel.error('[Extension] Failed to clear webview repository', toError(err));
-                });
             }
         }),
         {

@@ -26,6 +26,7 @@ export const JjWorkspaceSchema = z.object({
     /** The filesystem path to the workspace root. */
     path: z.string(),
     stale: z.boolean().optional(),
+    missing: z.boolean().optional(),
 });
 export type JjWorkspace = z.infer<typeof JjWorkspaceSchema>;
 

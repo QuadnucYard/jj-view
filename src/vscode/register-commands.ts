@@ -189,7 +189,13 @@ export function registerCommands(options: RegisterCommandsOptions): void {
     const { context, repositoryManager, scmProviders, outputChannel, commentsManager, logWebviewProvider } = options;
     const host = options.hostEnvironment ?? new VsCodeHostEnvironment({ context });
     context.subscriptions.push(registerOpenSyncTracking());
-    context.subscriptions.push(...registerGraphToolbarCommands(host.commands, repositoryManager));
+    context.subscriptions.push(
+        ...registerGraphToolbarCommands(
+            host.commands,
+            repositoryManager,
+            () => logWebviewProvider.controller.selectedCommitIds,
+        ),
+    );
 
     function registerCommandWithPayload<TPayload, TReturn = unknown>(
         commandId: string,

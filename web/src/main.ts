@@ -299,11 +299,14 @@ export async function bootstrap(): Promise<void> {
         repoManager.onDidOpenRepository((r) => {
             getOrCreateScmModel(r);
         });
-        repoManager.onDidCloseRepository((r) => {
+        repoManager.onDidCloseRepository(async (r) => {
             const model = scmModels.get(r.rootUri.fsPath);
             if (model) {
                 model.dispose();
                 scmModels.delete(r.rootUri.fsPath);
+            }
+            if (!repoManager.repositories.some((repo) => repoManager.isSamePath(repo.storePath, r.storePath))) {
+                await repoManager.releaseWorkspaceRepositories(r);
             }
         });
 
@@ -466,15 +469,15 @@ export async function bootstrap(): Promise<void> {
         });
 
         logController = new LogViewController(
-            hasInitialRepo ? (repoManager.focusedRepository ?? repo) : undefined,
+            repoManager.graphRepository ?? (hasInitialRepo ? repo : undefined),
             webHostEnv,
             {
                 repositoryManager: repoManager,
                 messenger: logBridge.messenger,
                 logger: outputChannel,
                 onSelectionChange: (ids) => {
-                    const focused = logController?.repository;
-                    if (focused) {
+                    const focused = repoManager.focusedRepository;
+                    if (focused && logController?.repository === focused) {
                         getOrCreateScmModel(focused).handleSelectionChange(ids);
                     }
                 },
@@ -487,30 +490,6 @@ export async function bootstrap(): Promise<void> {
                 logController?.setHighlightedCommit(changeId);
             }
         });
-
-        // Same wiring as the extension host: the SCM pane subscribes to status
-        // changes itself, but the log controller only refreshes on its own
-        // mutations, so watcher-driven and external `jj` changes would otherwise
-        // never reach the graph. The controller coalesces bursts.
-        const attachRepoStatusSub = (targetRepo: JjRepository): { dispose: () => void } =>
-            targetRepo.onDidStatusChange(async (event) => {
-                if (logController && !logController.repository) {
-                    const valid = await targetRepo.isValid({ force: true }).catch(() => false);
-                    if (!valid || !logController || logController.repository) {
-                        return;
-                    }
-                    if (repoManager.focusedRepository !== targetRepo) {
-                        return;
-                    }
-                    logController.repository = targetRepo;
-                    return;
-                }
-                logController?.refresh(event.reason).catch((err: unknown) => {
-                    outputChannel.error('Log refresh on status change failed', toError(err));
-                });
-            });
-
-        let repoStatusSub = attachRepoStatusSub(repo);
 
         // Same as the extension host: one manager that follows the focused
         // repository and the working copy, and is retargeted by showComments.
@@ -558,7 +537,6 @@ export async function bootstrap(): Promise<void> {
             }
         };
 
-        let focusChangeSeq = 0;
         const syncHasRepositoryContext = () => {
             void webHostEnv.commands.setContextKey(JjContextKey.HasRepository, repoManager.repositories.length > 0);
         };
@@ -566,28 +544,11 @@ export async function bootstrap(): Promise<void> {
         repoManager.onDidOpenRepository(syncHasRepositoryContext);
         repoManager.onDidCloseRepository(syncHasRepositoryContext);
 
-        repoManager.onDidChangeFocusedRepository(async (r) => {
-            const seq = ++focusChangeSeq;
+        repoManager.onDidChangeFocusedRepository((r) => {
             updateCodeForgeContext(r);
-            if (!r) {
-                repoStatusSub.dispose();
-                if (logController) {
-                    logController.repository = undefined;
-                }
-                return;
-            }
-            if (r.rootUri.fsPath !== hostSystem.repoRoot) {
+            if (r && r.rootUri.fsPath !== hostSystem.repoRoot) {
                 hostSystem.setWorkspaceRoot(r.rootUri.fsPath);
                 void webHostEnv.config.reload();
-            }
-            repoStatusSub.dispose();
-            const valid = await r.isValid({ force: true }).catch(() => false);
-            if (seq !== focusChangeSeq) {
-                return;
-            }
-            repoStatusSub = attachRepoStatusSub(r);
-            if (logController) {
-                logController.repository = valid ? r : undefined;
             }
         });
         updateCodeForgeContext(repo);

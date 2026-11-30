@@ -4,58 +4,63 @@
 -->
 <script lang="ts">
 import type { LogViewHostToWebviewMessage } from '../../../host/ipc/log-view-schemas';
+import type { JjWorkspace } from '../../../jj-types';
 
 type FocusState = Extract<LogViewHostToWebviewMessage, { type: 'repositoryFocus' }>['payload'];
 let {
     state,
+    workspaces,
+    workspaceName,
     onShowRepository,
-    onSetIncluded,
+    onShowWorkspace,
     onSetFollowEditor,
     graphShowCommitId,
     onSetGraphShowCommitId,
 }: {
     state: FocusState;
+    workspaces: JjWorkspace[];
+    workspaceName?: string;
     onShowRepository: (path: string) => void;
-    onSetIncluded: (path: string, included: boolean) => void;
+    onShowWorkspace: (repositoryPath: string, name: string) => void;
     onSetFollowEditor: (enabled: boolean) => void;
     graphShowCommitId: boolean;
     onSetGraphShowCommitId: (enabled: boolean) => void;
 } = $props();
-const included = $derived(state.repositories.filter((repo) => repo.included));
-const excluded = $derived(state.repositories.filter((repo) => !repo.included));
+const activeWorkspace = $derived(workspaces.find((workspace) => workspace.name === workspaceName));
 </script>
 
 <div class="repository-toolbar" role="group" aria-label="Graph repository controls">
-    <select aria-label="Graph repository" title={state.focusedPath ?? 'Choose a repository'}
-        value={state.focusedPath ?? ''} onchange={(event) => onShowRepository(event.currentTarget.value)}>
-        {#if !state.focusedPath}<option value="" disabled>Choose a repository</option>{/if}
-        {#each included as repo (repo.path)}
-            <option value={repo.path} title={repo.path}>{repo.name}</option>
-        {/each}
-        {#if excluded.length > 0}
-            <optgroup label="Show repository in graph">
-                {#each excluded as repo (repo.path)}
-                    <option value={repo.path} title={repo.path}>Show {repo.name}</option>
-                {/each}
-            </optgroup>
-        {/if}
-    </select>
-    <details class="repository-scope">
-        <summary title="Choose repositories for the graph">Repositories ({included.length})</summary>
-        <div class="scope-menu">
-            <p>Choose repositories for the graph.</p>
+    {#if state.repositories.length > 1}
+        <select aria-label="Graph repository" title={state.focusedPath ?? 'Choose a repository'}
+            value={state.focusedPath ?? ''} onchange={(event) => onShowRepository(event.currentTarget.value)}>
+            {#if !state.focusedPath}<option value="" disabled>Choose a repository</option>{/if}
             {#each state.repositories as repo (repo.path)}
-                <label title={repo.path}>
-                    <input type="checkbox" checked={repo.included}
-                        onchange={(event) => onSetIncluded(repo.path, event.currentTarget.checked)} />
-                    <span>{repo.name}<small>{repo.path}</small></span>
-                </label>
+                <option value={repo.path} title={repo.path}>{repo.name}</option>
             {/each}
-            {#if state.repositories.length === 0}<p>No repositories available.</p>{/if}
-        </div>
-    </details>
+        </select>
+    {:else if state.repositories[0]}
+        <span class="location-label" data-testid="graph-repository-label" title={state.repositories[0].path}>{state.repositories[0].name}</span>
+    {/if}
+    {#if state.focusedPath && workspaces.length > 0}
+        <span class="location-separator" aria-hidden="true">/</span>
+        {#if workspaces.length > 1}
+            <select aria-label="Graph workspace" title={activeWorkspace?.path ?? 'Choose a workspace'}
+                value={workspaceName ?? ''} onchange={(event) => {
+                    const name = event.currentTarget.value;
+                    event.currentTarget.value = workspaceName ?? '';
+                    if (state.focusedPath) onShowWorkspace(state.focusedPath, name);
+                }}>
+                {#if !activeWorkspace}<option value="" disabled>Choose a workspace</option>{/if}
+                {#each workspaces as workspace (workspace.name)}
+                    <option value={workspace.name} title={workspace.path}>{workspace.name}</option>
+                {/each}
+            </select>
+        {:else}
+            <span class="location-label" data-testid="graph-workspace-label" title={workspaces[0].path}>{workspaces[0].name}</span>
+        {/if}
+    {/if}
     <button class:enabled={state.followEditor} type="button" aria-label="Follow Editor" aria-pressed={state.followEditor}
-        title="Switch graph repositories when the active editor belongs to a chosen repository"
+        title="Switch graph repositories when the active editor belongs to another repository"
         onclick={() => onSetFollowEditor(!state.followEditor)}><span class="codicon codicon-link" aria-hidden="true"></span><span class="follow-label">Follow Editor</span></button>
     <button class:enabled={graphShowCommitId} type="button" aria-label="Show Git commit IDs" aria-pressed={graphShowCommitId}
         title="Show short Git commit IDs beside change IDs"
@@ -71,12 +76,16 @@ const excluded = $derived(state.repositories.filter((repo) => !repo.included));
         font-family: var(--vscode-font-family); font-size: var(--vscode-font-size);
     }
     select {
-        flex: 1; min-width: 70px; max-width: 260px; padding: 3px; border-radius: 6px; font: inherit;
+        min-width: 0; max-width: min(260px, 100%); padding: 3px; border-radius: 6px; font: inherit;
         color: var(--vscode-input-foreground); background: var(--vscode-input-background);
         border: 1px solid var(--vscode-input-border, var(--vscode-widget-border));
     }
-    button, summary { cursor: pointer; white-space: nowrap; font: inherit; padding: 4px 6px; border-radius: 6px; }
+    .location-label {
+        max-width: min(260px, 100%); overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+    }
+    .location-separator { color: var(--vscode-descriptionForeground); }
     button {
+        cursor: pointer; white-space: nowrap; font: inherit; padding: 4px 6px; border-radius: 4px;
         display: flex; align-items: center; gap: 4px;
         border: 1px solid var(--vscode-widget-border);
         background: var(--vscode-editor-background); color: var(--vscode-foreground);
@@ -86,20 +95,10 @@ const excluded = $derived(state.repositories.filter((repo) => !repo.included));
         border-color: var(--vscode-inputOption-activeBorder, var(--vscode-focusBorder));
         color: var(--vscode-inputOption-activeForeground, var(--vscode-list-activeSelectionForeground));
     }
-    button:hover, summary:hover, label:hover { background: var(--vscode-list-hoverBackground); }
-    button:focus-visible, select:focus-visible, summary:focus-visible, input:focus-visible {
+    button:hover { background: var(--vscode-list-hoverBackground); }
+    button:focus-visible, select:focus-visible {
         outline: 1px solid var(--vscode-focusBorder); outline-offset: 1px;
     }
-    .repository-scope { position: relative; }
-    .scope-menu {
-        position: absolute; top: 100%; right: 0; z-index: 100; min-width: 240px;
-        max-width: min(420px, 80vw); max-height: 60vh; overflow: auto; padding: 6px;
-        background: var(--vscode-editor-background); border: 1px solid var(--vscode-widget-border); border-radius: 6px;
-    }
-    p { margin: 6px; color: var(--vscode-descriptionForeground); }
-    label { display: flex; align-items: flex-start; gap: 6px; padding: 6px; cursor: pointer; }
-    label span { overflow: hidden; overflow-wrap: anywhere; }
-    small { display: block; color: var(--vscode-descriptionForeground); }
     @container (max-width: 360px) {
         .follow-label { display: none; }
     }

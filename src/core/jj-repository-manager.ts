@@ -36,7 +36,6 @@ interface DetectedRepoInfo {
 
 interface StoredGraphFocus {
     followEditor: boolean;
-    includedPaths?: string[];
     recentPaths: string[];
 }
 
@@ -45,9 +44,11 @@ interface StoredGraphFocus {
  */
 export class JjRepositoryManager implements HostDisposable {
     private _repositories: JjRepository[] = [];
-    // SCM-only sessions resolve files without becoming graph repositories.
+    // Linked checkouts can be opened without adding a repository to discovery or SCM.
     private readonly _workspaceSessions = new Map<string, JjRepository>();
     private _focusedRepository: JjRepository | undefined;
+    private _graphWorkspace: JjRepository | undefined;
+    private _graphWorkspaceRequest = 0;
     private _binaryPath: string | undefined;
     private _disposables: HostDisposable[] = [];
     private readonly _dirToRepoRoot = new LruCache<string, string | null>({ maxEntries: 500 });
@@ -60,7 +61,6 @@ export class JjRepositoryManager implements HostDisposable {
     private _normalizedWorkspaceFolders: string[] | undefined;
     private readonly _realNormalizedPathCache = new AsyncCache<string, string>({ maxEntries: 250 });
     private _followEditor = false;
-    private _includedPaths: Set<string> | undefined;
     private _recentPaths: string[] = [];
     private _lastFocusedPath: string | undefined;
     readonly focusReady: Promise<void>;
@@ -153,18 +153,61 @@ export class JjRepositoryManager implements HostDisposable {
         return this._focusedRepository;
     }
 
+    get graphRepositories(): JjRepository[] {
+        const seen = new Set<string>();
+        return this._repositories.filter((repo) => {
+            const store = this.normalizePath(repo.storePath);
+            if (seen.has(store)) {
+                return false;
+            }
+            seen.add(store);
+            return true;
+        });
+    }
+
+    get graphRepository(): JjRepository | undefined {
+        return this._graphWorkspace ?? this._focusedRepository;
+    }
+
+    async showGraphWorkspace(owner: JjRepository, name: string): Promise<void> {
+        if (!this._focusedRepository || !this.isSamePath(this._focusedRepository.storePath, owner.storePath)) {
+            return;
+        }
+        const request = ++this._graphWorkspaceRequest;
+        const workspace = await this.getWorkspaceRepository(owner, name);
+        if (request === this._graphWorkspaceRequest && !this._disposed && this._repositories.includes(owner)) {
+            this._graphWorkspace = workspace === this._focusedRepository ? undefined : workspace;
+            this._onDidChangeGraphFocus.fire();
+        }
+    }
+
+    resetGraphWorkspace(): void {
+        if (this._graphWorkspace) {
+            this._graphWorkspace = undefined;
+            this._onDidChangeGraphFocus.fire();
+        }
+    }
+
     async getWorkspaceRepository(owner: JjRepository, workspaceName: string): Promise<JjRepository> {
         if (this._disposed || !this._repositories.includes(owner)) {
             throw new Error('The repository is no longer open');
         }
         const root = await owner.jj.getWorkspaceRoot(workspaceName);
+        const platform = this.getPathPlatform(root);
+        if (!pathIsAbsolute(root, platform) || isFilesystemRootPath(root, platform)) {
+            throw new Error(`Workspace "${workspaceName}" has an invalid root: ${root}`);
+        }
+        const checkoutType = pathJoin([root, '.jj', 'working_copy', 'type'], platform);
+        if (this._host.system?.addAllowedRoot && !(await this.fs.exists(checkoutType))) {
+            await this._host.system.addAllowedRoot(root);
+        }
         const key = this.normalizePath(root);
         const existing = [...this._repositories, ...this._workspaceSessions.values()].find((repo) =>
             this.isSamePath(repo.rootUri.fsPath, root),
         );
         if (existing) {
             if (
-                !(await existing.isValid()) ||
+                !(await existing.isValid({ force: true })) ||
                 !this.isSamePath(await existing.jj.getRepoStorePath(), owner.storePath)
             ) {
                 throw new Error(`Workspace "${workspaceName}" is unavailable at ${root}`);
@@ -196,6 +239,9 @@ export class JjRepositoryManager implements HostDisposable {
         for (const [key, repo] of this._workspaceSessions) {
             if (this.isSamePath(repo.storePath, owner.storePath)) {
                 this._workspaceSessions.delete(key);
+                if (this._graphWorkspace === repo) {
+                    this.resetGraphWorkspace();
+                }
                 released.push(repo);
                 await repo.dispose();
             }
@@ -205,10 +251,6 @@ export class JjRepositoryManager implements HostDisposable {
 
     get followEditor(): boolean {
         return this._followEditor;
-    }
-
-    isRepositoryIncluded(repo: JjRepository): boolean {
-        return !this._includedPaths || this._includedPaths.has(this.normalizePath(repo.rootUri.fsPath));
     }
 
     async setFollowEditor(enabled: boolean): Promise<void> {
@@ -221,25 +263,8 @@ export class JjRepositoryManager implements HostDisposable {
         this._onDidChangeGraphFocus.fire();
     }
 
-    async setRepositoryIncluded(repo: JjRepository, included: boolean): Promise<void> {
-        await this.focusReady;
-        if (this._disposed || !this._repositories.includes(repo) || this.isRepositoryIncluded(repo) === included) {
-            return;
-        }
-        this._includedPaths ??= new Set(this._repositories.map((r) => this.normalizePath(r.rootUri.fsPath)));
-        const root = this.normalizePath(repo.rootUri.fsPath);
-        if (included) {
-            this._includedPaths.add(root);
-        } else {
-            this._includedPaths.delete(root);
-        }
-        this.ensureGraphFocus();
-        await this.persistGraphFocus();
-        this._onDidChangeGraphFocus.fire();
-    }
-
     async showRepository(repo: JjRepository): Promise<void> {
-        await this.setRepositoryIncluded(repo, true);
+        await this.focusReady;
         if (!this._disposed && this._repositories.includes(repo)) {
             this.setFocusedRepository(repo);
         }
@@ -255,9 +280,6 @@ export class JjRepositoryManager implements HostDisposable {
             return;
         }
         this._followEditor = stored?.followEditor === true;
-        this._includedPaths = Array.isArray(stored?.includedPaths)
-            ? new Set(stored.includedPaths.filter((p) => typeof p === 'string').map((p) => this.normalizePath(p)))
-            : undefined;
         this._recentPaths = Array.isArray(stored?.recentPaths)
             ? stored.recentPaths.filter((p) => typeof p === 'string').map((p) => this.normalizePath(p))
             : [];
@@ -269,25 +291,26 @@ export class JjRepositoryManager implements HostDisposable {
     private persistGraphFocus(): Promise<void> {
         return this._host.storage.update(JjRepositoryManager.GRAPH_FOCUS_KEY, {
             followEditor: this._followEditor,
-            includedPaths: this._includedPaths ? [...this._includedPaths] : undefined,
             recentPaths: this._recentPaths,
         } satisfies StoredGraphFocus);
     }
 
     private ensureGraphFocus(): void {
-        if (
-            this._focusedRepository &&
-            this._repositories.includes(this._focusedRepository) &&
-            this.isRepositoryIncluded(this._focusedRepository)
-        ) {
+        if (this._focusedRepository && this._repositories.includes(this._focusedRepository)) {
+            if (
+                this._graphWorkspace &&
+                !this._repositories.includes(this._graphWorkspace) &&
+                ![...this._workspaceSessions.values()].includes(this._graphWorkspace)
+            ) {
+                this.resetGraphWorkspace();
+            }
             return;
         }
-        const eligible = this._repositories.filter((repo) => this.isRepositoryIncluded(repo));
         const preferred = [this._lastFocusedPath, ...this._recentPaths];
         const target = preferred
-            .map((p) => eligible.find((repo) => this.isSamePath(repo.rootUri.fsPath, p)))
+            .map((p) => this._repositories.find((repo) => this.isSamePath(repo.rootUri.fsPath, p)))
             .find((repo) => repo !== undefined);
-        this.setFocusedRepository(target ?? eligible[0]);
+        this.setFocusedRepository(target ?? this._repositories[0]);
     }
 
     get codeForgeRegistry(): CodeForgeRegistry {
@@ -370,7 +393,7 @@ export class JjRepositoryManager implements HostDisposable {
      * Set the focused repository. Fires `onDidChangeFocusedRepository` if changed.
      */
     setFocusedRepository(repo: JjRepository | undefined): void {
-        if (this._disposed || (repo && !this.isRepositoryIncluded(repo))) {
+        if (this._disposed || (repo && !this._repositories.includes(repo))) {
             return;
         }
         const currentPath = this._focusedRepository?.rootUri.fsPath;
@@ -379,6 +402,8 @@ export class JjRepositoryManager implements HostDisposable {
             return;
         }
 
+        ++this._graphWorkspaceRequest;
+        this._graphWorkspace = undefined;
         this._focusedRepository = repo;
         this._outputChannel.info(`[RepositoryManager] Focused repository: ${repo?.rootUri.fsPath ?? 'none'}`);
         this.fireEvent(this._onDidChangeFocusedRepository, repo);
@@ -1466,8 +1491,7 @@ export class JjRepositoryManager implements HostDisposable {
         if (
             repo &&
             this._repositories.includes(repo) &&
-            this.isRepositoryIncluded(repo) &&
-            (!this._focusedRepository || !this.isSamePath(repo.rootUri.fsPath, this._focusedRepository.rootUri.fsPath))
+            (!this._focusedRepository || !this.isSamePath(repo.storePath, this._focusedRepository.storePath))
         ) {
             this.setFocusedRepository(repo);
             return true;
@@ -1494,7 +1518,7 @@ export class JjRepositoryManager implements HostDisposable {
      * @param pathB The second path.
      * @returns True if paths are equivalent, false otherwise.
      */
-    private isSamePath(pathA: string | undefined, pathB: string | undefined): boolean {
+    isSamePath(pathA: string | undefined, pathB: string | undefined): boolean {
         if (pathA === pathB) {
             return true;
         }
@@ -1577,6 +1601,7 @@ export class JjRepositoryManager implements HostDisposable {
             const repo = this._repositories[index];
             this._repositories.splice(index, 1);
             this.persistRepositories();
+            this.ensureGraphFocus();
 
             this._outputChannel.info(
                 `[RepositoryManager] Closing and disposing repository explicitly: ${repo.rootUri.fsPath}`,
@@ -1584,11 +1609,6 @@ export class JjRepositoryManager implements HostDisposable {
             await repo.dispose();
             this.fireEvent(this._onDidCloseRepository, repo);
             this.fireEvent(this._onDidChangeRepositories, this._repositories);
-
-            // Re-evaluate focus if we closed the focused repository
-            if (this._focusedRepository && this.isSamePath(this._focusedRepository.rootUri.fsPath, normalizedTarget)) {
-                this.ensureGraphFocus();
-            }
         }
     }
 

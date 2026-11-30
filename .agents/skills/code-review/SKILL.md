@@ -138,6 +138,7 @@ categories:
 
 ### 3. Component Lifecycle, Shadow DOM & Virtualized Rendering
 
+-   **Route Graph Actions Through the Active Checkout**: Resolve the checkout and selected revisions from the graph. Share selection with SCM only when both views use the same checkout, and avoid creating an SCM model when executing graph actions.
 -   **Shadow DOM Root Resolution**: Web Components like `@pierre/diffs`'s
     `<diffs-container>` render internal rows and separators inside
     `element.shadowRoot`, while light-DOM test stubs may omit a shadow root.

@@ -38,8 +38,8 @@ export const LogViewToHostMessageSchema = z.discriminatedUnion('type', [
     z.object({ type: z.literal('setGraphShowCommitId'), payload: z.object({ enabled: z.boolean() }) }),
     z.object({ type: z.literal('setFollowEditor'), payload: z.object({ enabled: z.boolean() }) }),
     z.object({
-        type: z.literal('setRepositoryIncluded'),
-        payload: z.object({ path: z.string(), included: z.boolean() }),
+        type: z.literal('showWorkspace'),
+        payload: z.object({ repositoryPath: z.string(), name: z.string() }),
     }),
     z.object({ type: z.literal('showRepository'), payload: z.object({ path: z.string() }) }),
     z.object({ type: z.literal('new') }),
@@ -159,6 +159,7 @@ export const LogViewPayloadSchema = z.object({
     commits: z.array(JjLogEntrySchema),
     trunkBookmark: z.object({ commitId: z.string(), bookmarks: z.array(JjBookmarkSchema) }).optional(),
     workspaces: z.array(JjWorkspaceSchema).optional(),
+    workspaceName: z.string().optional(),
     repositoryPath: z.string().optional(),
     selectedCommitIds: z.array(z.string()).optional(),
     loading: z.boolean().optional(),
@@ -178,7 +179,7 @@ export const LogViewHostToWebviewMessageSchema = z.discriminatedUnion('type', [
         payload: z.object({
             followEditor: z.boolean(),
             focusedPath: z.string().optional(),
-            repositories: z.array(z.object({ path: z.string(), name: z.string(), included: z.boolean() })),
+            repositories: z.array(z.object({ path: z.string(), name: z.string() })),
         }),
     }),
     z.object({

@@ -35,6 +35,8 @@ let commits = $state<JjLogEntry[]>(initialState?.commits ?? []);
 // svelte-ignore state_referenced_locally
 let workspaces = $state<JjWorkspace[]>(initialState?.workspaces ?? []);
 // svelte-ignore state_referenced_locally
+let workspaceName = $state(initialState?.workspaceName);
+// svelte-ignore state_referenced_locally
 let trunkBookmark = $state(initialState?.trunkBookmark);
 // svelte-ignore state_referenced_locally
 let graphShowCommitId = $state(initialState?.graphShowCommitId ?? false);
@@ -173,6 +175,7 @@ useRpcReceiver<LogViewHostToWebviewMessage>(LogViewHostToWebviewMessageSchema, {
     update: ({
         commits: newCommits,
         workspaces: newWorkspaces,
+        workspaceName: newWorkspaceName,
         trunkBookmark: newTrunkBookmark,
         minChangeIdLength: minLen,
         theme: th,
@@ -198,6 +201,7 @@ useRpcReceiver<LogViewHostToWebviewMessage>(LogViewHostToWebviewMessageSchema, {
         }
         commits = newCommits;
         workspaces = newWorkspaces ?? [];
+        workspaceName = newWorkspaceName;
         trunkBookmark = newTrunkBookmark;
         hasRepository = hasRepo ?? true;
         errorMessage = errMsg;
@@ -381,16 +385,16 @@ function handleGraphAction(action: string, payload: ActionPayload) {
 {#if repositoryFocus}
     <RepositoryToolbar
         state={repositoryFocus}
+        workspaces={workspaces.filter((workspace) => workspace.path && !workspace.missing)}
+        {workspaceName}
         {graphShowCommitId}
         onSetGraphShowCommitId={(enabled) => { void sender.setGraphShowCommitId({ enabled }); }}
         onShowRepository={(path) => { void sender.showRepository({ path }); }}
-        onSetIncluded={(path, included) => { void sender.setRepositoryIncluded({ path, included }); }}
+        onShowWorkspace={(repositoryPath, name) => { void sender.showWorkspace({ repositoryPath, name }); }}
         onSetFollowEditor={(enabled) => { void sender.setFollowEditor({ enabled }); }}
     />
 {/if}
-{#if repositoryFocus?.repositories.length && !repositoryFocus.focusedPath}
-    <div class="loading-state">Choose repositories above to display the graph.</div>
-{:else if loading}
+{#if loading}
     <div class="loading-state" role="status" aria-live="polite">
         Loading changes...
     </div>

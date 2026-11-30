@@ -5,6 +5,7 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { CodeForgeRegistry } from '../core/code-forge-registry';
 import { LogViewController } from '../core/controllers/log-view-controller';
+import { getGraphCommandRepository } from '../core/host/graph-command-scope';
 import type { JjRepository } from '../core/jj-repository';
 import { JjRepositoryManager } from '../core/jj-repository-manager';
 import { Uri } from '../core/uri-utils';
@@ -44,7 +45,7 @@ describe('Graph repository focus', () => {
         }
     });
 
-    test('keeps graph focus by default and follows only included repositories when enabled', async () => {
+    test('keeps graph focus by default and follows the active editor when enabled', async () => {
         const secondFile = Uri.file(`${second.rootUri.fsPath}/file.txt`);
         host.documents.setActiveDocument(secondFile);
         await Promise.resolve();
@@ -55,42 +56,34 @@ describe('Graph repository focus', () => {
         expect(manager.focusedRepository).toBe(first);
         host.documents.setActiveDocument(secondFile);
         await vi.waitFor(() => expect(manager.focusedRepository).toBe(second));
-        await manager.setRepositoryIncluded(first, false);
         host.documents.setActiveDocument(Uri.file(`${first.rootUri.fsPath}/file.txt`));
-        await Promise.resolve();
-        expect(manager.focusedRepository).toBe(second);
+        await vi.waitFor(() => expect(manager.focusedRepository).toBe(first));
         expect(manager.getRepositoryForUri(Uri.file(`${first.rootUri.fsPath}/file.txt`))).toBe(first);
         expect(manager.tryAutoSwitch(Uri.parse('untitled:example'))).toBe(false);
     });
 
-    test('uses recent included focus, permits an empty scope, and reveals only on explicit navigation', async () => {
+    test('uses recent repository focus when the selected repository closes', async () => {
         const third = await manager.maybeRegisterRepositoryContainingUri(Uri.file(roots[2].path));
         if (!third) {
             throw new Error('Expected third repository');
         }
         manager.setFocusedRepository(second);
         manager.setFocusedRepository(third);
-        await manager.setRepositoryIncluded(third, false);
+        await manager.closeRepository(third.rootUri);
         expect(manager.focusedRepository).toBe(second);
-        await manager.setRepositoryIncluded(second, false);
+        await manager.closeRepository(second.rootUri);
         expect(manager.focusedRepository).toBe(first);
-        await manager.setRepositoryIncluded(first, false);
+        await manager.closeRepository(first.rootUri);
         expect(manager.focusedRepository).toBeUndefined();
         await manager.scanForRepositories();
         expect(manager.focusedRepository).toBeUndefined();
-        await manager.showRepository(second);
-        expect(manager.isRepositoryIncluded(second)).toBe(true);
-        expect(manager.focusedRepository).toBe(second);
-        await manager.setRepositoryIncluded(first, true);
-        expect(manager.focusedRepository).toBe(second);
-        expect(manager.isRepositoryIncluded(third)).toBe(false);
     });
 
-    test('restores workspace focus and scope without following an already open editor', async () => {
+    test('restores repository focus without following an already open editor or using a legacy scope', async () => {
         manager.setFocusedRepository(second);
-        await manager.setRepositoryIncluded(first, false);
         await manager.setFollowEditor(true);
         await manager.dispose();
+        await host.storage.update('jj-view.graphFocus', { followEditor: true, includedPaths: [], recentPaths: [] });
         host.documents.setActiveDocument(Uri.file(`${first.rootUri.fsPath}/file.txt`));
         host.documents.openDocumentUris = [Uri.file(`${first.rootUri.fsPath}/file.txt`)];
         manager = new JjRepositoryManager(new CodeForgeRegistry(), createMockLogOutputChannel(), host);
@@ -98,18 +91,14 @@ describe('Graph repository focus', () => {
         await manager.scanForRepositories();
         expect(manager.followEditor).toBe(true);
         expect(manager.focusedRepository?.rootUri.fsPath).toBeSameFsPath(second.rootUri.fsPath);
-        const restoredFirst = manager.getRepositoryForUri(first.rootUri);
-        expect(restoredFirst && manager.isRepositoryIncluded(restoredFirst)).toBe(false);
+        expect(manager.graphRepositories).toHaveLength(3);
     });
 
-    test('discovers an editor repository without stealing focus or extending an explicit scope', async () => {
-        await manager.setRepositoryIncluded(second, false);
-        await manager.setFollowEditor(true);
+    test('discovers an editor repository without stealing focus by default', async () => {
         host.documents.setActiveDocument(Uri.file(`${roots[2].path}/new-file.txt`));
         await vi.waitFor(() => expect(manager.repositories).toHaveLength(3));
-        const discovered = manager.getRepositoryForUri(Uri.file(roots[2].path));
         expect(manager.focusedRepository).toBe(first);
-        expect(discovered && manager.isRepositoryIncluded(discovered)).toBe(false);
+        expect(manager.graphRepositories).toHaveLength(3);
     });
 
     test('rejects stale editor events before a deferred follow decision runs', async () => {
@@ -141,6 +130,33 @@ describe('Graph repository focus', () => {
             await manager.showRepository(second);
             await controller.refresh();
             expect(controller.selectedCommitIds).toEqual([secondSelection]);
+        } finally {
+            controller.dispose();
+        }
+    });
+
+    test('loads the selected workspace working copy and scopes graph commands to it', async () => {
+        const secondary = roots[0].workspaceAdd('review');
+        const controller = new LogViewController(first, host, { repositoryManager: manager });
+        try {
+            await controller.refresh();
+            await controller.handleMessage({
+                type: 'showWorkspace',
+                payload: { repositoryPath: first.rootUri.fsPath, name: 'review' },
+            });
+            await controller.refresh();
+            expect(manager.focusedRepository).toBe(first);
+            expect(manager.graphRepository?.rootUri.fsPath).toBeSameFsPath(secondary.path);
+            expect(controller.getState().workspaceName).toBe('review');
+            expect(controller.commits.find((commit) => commit.is_current_working_copy)?.change_id).toBe(
+                secondary.getChangeId('@'),
+            );
+            expect(getGraphCommandRepository(manager, Uri.file(secondary.path))).toBe(controller.repository);
+
+            await first.jj.workspaceForget('review');
+            await controller.refresh();
+            expect(controller.repository).toBe(first);
+            expect(controller.getState().workspaceName).toBe('default');
         } finally {
             controller.dispose();
         }

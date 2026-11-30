@@ -37,7 +37,8 @@ describe('Graph repository command routing', () => {
             await root.dispose();
         }
     });
-    test('routes graph mutations to the displayed repo and SCM mutations to their own repo', async () => {
+    test('routes graph mutations to the displayed workspace and SCM mutations to their own repo', async () => {
+        const workspace = roots[0].workspaceAdd('review');
         const logger = createMockLogOutputChannel();
         const scm = new ScmModel(second, logger);
         const controller = new LogViewController(first, host, { repositoryManager: manager });
@@ -49,36 +50,37 @@ describe('Graph repository command routing', () => {
             logViewController: controller,
         });
         try {
-            await manager.setRepositoryIncluded(second, false);
+            await manager.showGraphWorkspace(first, 'review');
             host.documents.setActiveDocument(Uri.file(`${second.rootUri.fsPath}/file.txt`));
             const initialFirst = roots[0].getChangeId('@');
             const initialSecond = roots[1].getChangeId('@');
+            const initialWorkspace = workspace.getChangeId('@');
             await controller.handleMessage({ type: 'new' });
-            expect(roots[0].getChangeId('@')).not.toBe(initialFirst);
+            expect(workspace.getChangeId('@')).not.toBe(initialWorkspace);
+            expect(roots[0].getChangeId('@')).toBe(initialFirst);
             expect(roots[1].getChangeId('@')).toBe(initialSecond);
             await host.commands.executeCommand('jj-view.new');
             expect(roots[1].getChangeId('@')).not.toBe(initialSecond);
             expect(manager.focusedRepository).toBe(first);
-            expect(manager.isRepositoryIncluded(second)).toBe(false);
             // Native context-menu commands carry the same scope through DOM context.
             const secondBeforeMenu = roots[1].getChangeId('@');
-            const firstBeforeMenu = roots[0].getChangeId('@');
-            await host.commands.executeCommand('jj-view.new', { graphRepositoryPath: first.rootUri.fsPath });
-            expect(roots[0].getChangeId('@')).not.toBe(firstBeforeMenu);
+            const workspaceBeforeMenu = workspace.getChangeId('@');
+            await host.commands.executeCommand('jj-view.new', { graphRepositoryPath: workspace.path });
+            expect(workspace.getChangeId('@')).not.toBe(workspaceBeforeMenu);
             expect(roots[1].getChangeId('@')).toBe(secondBeforeMenu);
             await host.commands.executeCommand('jj-view.graph.undo');
-            expect(roots[0].getChangeId('@')).toBe(firstBeforeMenu);
+            expect(workspace.getChangeId('@')).toBe(workspaceBeforeMenu);
             expect(roots[1].getChangeId('@')).toBe(secondBeforeMenu);
-            controller.setSelectedCommits([roots[0].getChangeId('@-')]);
+            controller.setSelectedCommits([workspace.getChangeId('@-')]);
             scm.handleSelectionChange([secondBeforeMenu]);
             await host.commands.executeCommand('jj-view.graph.abandon');
             // Abandoning the selected ancestor preserves the working-copy change ID.
-            expect(roots[0].getChangeId('@')).toBe(firstBeforeMenu);
+            expect(workspace.getChangeId('@')).toBe(workspaceBeforeMenu);
+            expect(roots[0].getChangeId('@')).toBe(initialFirst);
             expect(roots[1].getChangeId('@')).toBe(secondBeforeMenu);
             expect(host.ui.errorMessages).toEqual([]);
-            await manager.setRepositoryIncluded(second, true);
             await manager.closeRepository(first.rootUri);
-            await host.commands.executeCommand('jj-view.new', { graphRepositoryRoot: first.rootUri });
+            await host.commands.executeCommand('jj-view.new', { graphRepositoryPath: workspace.path });
             expect(roots[1].getChangeId('@')).toBe(secondBeforeMenu);
             expect(host.ui.errorMessages.at(-1)).toContain('No active repository');
         } finally {

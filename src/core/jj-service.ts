@@ -4,7 +4,7 @@
  */
 import type { z } from 'zod';
 import { AsyncCache } from '../utils/async-cache';
-import { getErrorMessage } from '../utils/error-utils';
+import { getErrorMessage, isNodeErrorWithCode } from '../utils/error-utils';
 import { type DiffHunkRange, parseDiffHunks, parseMultiFileDiffHunks } from '../utils/line-drift';
 import { LruCache } from '../utils/lru-cache';
 import { type LoggerChannel, NO_OP_LOGGER } from '../utils/output-channel';
@@ -1993,10 +1993,18 @@ export class JjService {
         });
         return Promise.all(
             this._parseJsonLines(output, schema, 'getWorkspaces').map(async ({ name, path, target }) => {
-                if (options.includeStale && path && (await this.isWorkspaceStale(path, target))) {
-                    return { name, path, stale: true };
+                const workspace: JjWorkspace = { name, path };
+                if (!options.includeStale || !path) {
+                    return workspace;
                 }
-                return { name, path };
+                try {
+                    const typePath = pathJoin([path, '.jj', 'working_copy', 'type'], this._pathPlatform);
+                    await this.system.fs.stat(typePath);
+                } catch (error) {
+                    // A remote host may need to authorize this root when the user opens it.
+                    return isNodeErrorWithCode(error, 'ENOENT') ? { ...workspace, missing: true } : workspace;
+                }
+                return (await this.isWorkspaceStale(path, target)) ? { ...workspace, stale: true } : workspace;
             }),
         );
     }
@@ -2004,9 +2012,6 @@ export class JjService {
     private async isWorkspaceStale(cwd: string, target: string): Promise<boolean> {
         const readOptions = { cwd, useCachedSnapshot: true, label: 'isWorkspaceStale' };
         try {
-            if (!(await this.system.fs.exists(pathJoin([cwd, '.jj', 'working_copy', 'type'], this._pathPlatform)))) {
-                return false;
-            }
             const checkout = await this.run('debug', ['working-copy'], readOptions);
             const operation = /^Current operation: OperationId\("([0-9a-f]+)"\)/m.exec(checkout)?.[1];
             if (!operation) {

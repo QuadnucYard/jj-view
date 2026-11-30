@@ -254,13 +254,12 @@ export function registerWebCommands(options: RegisterWebCommandsOptions): void {
                 await hostEnvironment.ui.showErrorMessage(`No active repository for command: ${commandId}`);
                 return;
             }
-            repositoryManager.setFocusedRepository?.(repo);
-            const activeScm = getScmForRepo(repo);
+            const activeScm = scoped.rootUri ? undefined : getScmForRepo(repo);
             const ctx = createCmdContext(repo);
             const selection =
                 scoped.rootUri && logViewController?.repository === repo
                     ? [...logViewController.selectedCommitIds]
-                    : (activeScm.getSelectedCommitIds?.() ?? []);
+                    : (activeScm?.getSelectedCommitIds?.() ?? []);
             const payload = payloadCreator(scoped.args, hostEnvironment, activeScm, selection);
             const result = await handler(ctx, payload);
             if (commandOptions?.refresh !== false) {
@@ -285,7 +284,6 @@ export function registerWebCommands(options: RegisterWebCommandsOptions): void {
                 await hostEnvironment.ui.showErrorMessage(`No active repository for command: ${commandId}`);
                 return;
             }
-            repositoryManager.setFocusedRepository?.(repo);
             const ctx = createCmdContext(repo);
             const result = await handler(ctx, ...scoped.args);
             if (commandOptions?.refresh !== false) {

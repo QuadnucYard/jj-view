@@ -116,11 +116,11 @@ export class LogViewController implements Disposable {
         const manager = _options?.repositoryManager;
         if (manager) {
             this._disposables.push(
-                manager.onDidChangeFocusedRepository((repo) => {
-                    this.repository = repo;
-                }),
                 manager.onDidChangeRepositories(() => this.sendRepositoryFocus()),
-                manager.onDidChangeGraphFocus(() => this.sendRepositoryFocus()),
+                manager.onDidChangeGraphFocus(() => {
+                    this.repository = manager.graphRepository;
+                    this.sendRepositoryFocus();
+                }),
             );
         }
 
@@ -190,9 +190,13 @@ export class LogViewController implements Disposable {
     }
 
     public getState(): LogViewPayload {
+        const manager = this._options?.repositoryManager;
         return {
             commits: [...this._commits],
             workspaces: this._workspaces,
+            workspaceName: this._workspaces.find((workspace) =>
+                manager?.isSamePath(workspace.path, this._repo?.rootUri.fsPath),
+            )?.name,
             trunkBookmark: this._trunkBookmark,
             repositoryPath: this._repo?.rootUri.fsPath,
             selectedCommitIds: [...this._selectedCommitIds],
@@ -218,6 +222,9 @@ export class LogViewController implements Disposable {
         if (this._repo) {
             this._repositorySelections.set(this._repo.rootUri.fsPath, this._selectedCommitIds);
         }
+        if (!repo || !this._options?.repositoryManager?.isSamePath(repo.storePath, this._repo?.storePath)) {
+            this._workspaces = [];
+        }
         this._pendingPreview = undefined;
         this._repo = repo;
         this._repoChangeVersion++;
@@ -228,7 +235,6 @@ export class LogViewController implements Disposable {
         this._bypassCodeForgeThrottle = false;
         this._selectedCommitIds = repo ? (this._repositorySelections.get(repo.rootUri.fsPath) ?? []) : [];
         this._commits = [];
-        this._workspaces = [];
         this._trunkBookmark = undefined;
         this._loadingRepository = !!repo;
         this._highlightedCommitId = undefined;
@@ -245,13 +251,15 @@ export class LogViewController implements Disposable {
         if (!manager || this._disposed) {
             return;
         }
+        const repositories = manager.graphRepositories;
         this._receiver.sender.repositoryFocus({
             followEditor: manager.followEditor,
-            focusedPath: manager.focusedRepository?.rootUri.fsPath,
-            repositories: manager.repositories.map((repo) => ({
+            focusedPath: repositories.find((repo) =>
+                manager.isSamePath(repo.storePath, manager.focusedRepository?.storePath),
+            )?.rootUri.fsPath,
+            repositories: repositories.map((repo) => ({
                 path: repo.rootUri.fsPath,
                 name: path.basename(repo.rootUri.fsPath),
-                included: manager.isRepositoryIncluded(repo),
             })),
         });
     }
@@ -370,6 +378,9 @@ export class LogViewController implements Disposable {
 
         const jj = targetRepo.jj;
         const targetRepoPath = targetRepo.rootUri.fsPath;
+        const manager = this._options?.repositoryManager;
+        const owner = manager?.focusedRepository;
+        const linkedWorkspace = manager?.graphRepository === targetRepo && owner !== targetRepo;
 
         let codeForgeThrottled = false;
         try {
@@ -382,6 +393,10 @@ export class LogViewController implements Disposable {
             }
 
             if (!valid) {
+                if (linkedWorkspace) {
+                    manager.resetGraphWorkspace();
+                    return;
+                }
                 if (bypassThrottle) {
                     this._bypassCodeForgeThrottle = true;
                 }
@@ -396,21 +411,13 @@ export class LogViewController implements Disposable {
 
             this._hasRepository = true;
             const start = performance.now();
-            const [commits, workspaces, trunk] = await Promise.all([
+            const [log, workspaceList, trunkResult] = await Promise.allSettled([
                 jj.getLog({
                     omitChanges: true,
                     includeNearestVisibleAncestors: true,
                 }),
-                jj.getWorkspaces({ includeStale: true }).catch((error: unknown) => {
-                    this._logger?.error('[LogViewController] Failed to fetch workspaces', toError(error));
-                    return [];
-                }),
-                jj.getTrunkRevision().catch((error: unknown) => {
-                    this._logger?.warn(
-                        `[LogViewController] Failed to resolve trunk bookmark: ${getErrorMessage(error)}`,
-                    );
-                    return undefined;
-                }),
+                (linkedWorkspace && owner ? owner.jj : jj).getWorkspaces({ includeStale: true }),
+                jj.getTrunkRevision(),
             ]);
 
             if (this._isStaleRefresh(targetRepo, targetRepoVersion)) {
@@ -420,7 +427,31 @@ export class LogViewController implements Disposable {
                 return;
             }
 
-            this._workspaces = workspaces;
+            const workspaces = workspaceList.status === 'fulfilled' ? workspaceList.value : undefined;
+            if (workspaceList.status === 'rejected') {
+                this._logger?.error('[LogViewController] Failed to fetch workspaces', toError(workspaceList.reason));
+            }
+            if (
+                linkedWorkspace &&
+                workspaces &&
+                !workspaces.some(
+                    (workspace) => !workspace.missing && manager.isSamePath(workspace.path, targetRepoPath),
+                )
+            ) {
+                manager.resetGraphWorkspace();
+                return;
+            }
+            if (log.status === 'rejected') {
+                throw toError(log.reason);
+            }
+            const commits = log.value;
+            const trunk = trunkResult.status === 'fulfilled' ? trunkResult.value : undefined;
+            if (trunkResult.status === 'rejected') {
+                this._logger?.warn(
+                    `[LogViewController] Failed to resolve trunk bookmark: ${getErrorMessage(trunkResult.reason)}`,
+                );
+            }
+            this._workspaces = workspaces ?? this._workspaces;
             this._trunkBookmark = undefined;
             if (trunk) {
                 const entry = commits.find((commit) => commit.commit_id === trunk.commitId);
@@ -814,16 +845,33 @@ export class LogViewController implements Disposable {
                     await this._host.config.update?.('graphShowCommitId', enabled);
                     this.updateConfig({ graphShowCommitId: enabled });
                 },
-                setRepositoryIncluded: async ({ path, included }) => {
+                showWorkspace: async ({ repositoryPath, name }) => {
                     const manager = this._options?.repositoryManager;
-                    const repo = manager?.repositories.find((repo) => repo.rootUri.fsPath === path);
-                    if (repo) {
-                        await manager?.setRepositoryIncluded(repo, included);
+                    const repo = manager?.graphRepositories.find((repo) => repo.rootUri.fsPath === repositoryPath);
+                    if (
+                        !manager ||
+                        !repo ||
+                        !this._workspaces.some(
+                            (workspace) => workspace.name === name && workspace.path && !workspace.missing,
+                        )
+                    ) {
+                        return;
+                    }
+                    try {
+                        await manager.showGraphWorkspace(repo, name);
+                    } catch (error) {
+                        await showJjError(
+                            this._host.ui,
+                            error,
+                            `Could not switch to workspace "${name}"`,
+                            repo.jj,
+                            this._logger,
+                        );
                     }
                 },
                 showRepository: async ({ path }) => {
                     const manager = this._options?.repositoryManager;
-                    const repo = manager?.repositories.find((repo) => repo.rootUri.fsPath === path);
+                    const repo = manager?.graphRepositories.find((repo) => repo.rootUri.fsPath === path);
                     if (repo) {
                         await manager?.showRepository(repo);
                     }

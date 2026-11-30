@@ -42,6 +42,9 @@ export class VsCodeLogWebviewProvider implements vscode.WebviewViewProvider, vsc
             logger: outputChannel,
             onSelectionChange,
         });
+        if (repositoryManager) {
+            this._disposables.push(repositoryManager.onDidChangeGraphFocus(() => this._updateTitle()));
+        }
 
         let previousState = vscode.window.state;
         this._disposables.push(
