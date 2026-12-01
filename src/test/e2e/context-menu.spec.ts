@@ -4,12 +4,13 @@
  */
 
 import { expect, type Page } from '@playwright/test';
+import { recordGifFlow } from '../e2e-web/standalone-fixture';
 import { buildGraph, type CommitId, ROOT_ID, TestRepo } from '../test-repo';
 import {
     expectModifiedFiles,
     focusJJLog,
     getLogWebview,
-    rightClickAndSelect,
+    rightClickGraphAndSelect,
     selectCommits,
     test,
     triggerRefresh,
@@ -66,7 +67,7 @@ test.describe('JJ Log Context Menu E2E', () => {
 
         // Abandon commit 2
         const commit2Row = await waitForLogCommitRow(page, 'commit2');
-        await rightClickAndSelect(page, commit2Row, 'Abandon');
+        await rightClickGraphAndSelect(page, commit2Row, 'Abandon');
 
         await waitForTree(repo, [
             { isWorkingCopy: true, changeId: '*', description: '(empty)', parents: initialId },
@@ -97,7 +98,7 @@ test.describe('JJ Log Context Menu E2E', () => {
 
         // New Before initial
         const initialRow = await waitForLogCommitRow(page, 'initial');
-        await rightClickAndSelect(page, initialRow, 'New Before');
+        await rightClickGraphAndSelect(page, initialRow, 'New Before');
 
         // After "New Before" initial:
         // root -> dummyId -> middle (@) -> initial -> {commit1, commit2}
@@ -121,7 +122,7 @@ test.describe('JJ Log Context Menu E2E', () => {
         await selectCommits([commit2Row, commit1Row]);
 
         // Right click commit 1 and abandon
-        await rightClickAndSelect(page, commit1Row, 'Abandon');
+        await rightClickGraphAndSelect(page, commit1Row, 'Abandon');
 
         await waitForTree(repo, [
             { isWorkingCopy: true, changeId: '*', description: '(empty)', parents: initialId },
@@ -142,7 +143,7 @@ test.describe('JJ Log Context Menu E2E', () => {
         const firstMergeRow = await waitForLogCommitRow(page, 'first merge');
         const secondMergeRow = await waitForLogCommitRow(page, 'second merge');
         await selectCommits([firstMergeRow, secondMergeRow]);
-        await rightClickAndSelect(page, firstMergeRow, 'Simplify Parents');
+        await rightClickGraphAndSelect(page, firstMergeRow, 'Simplify Parents');
 
         await expect.poll(() => repo.getParents(merges['first merge'].changeId)).toEqual([commit1.changeId]);
         expect(repo.getParents(merges['second merge'].changeId)).toEqual([commit1.changeId]);
@@ -152,7 +153,7 @@ test.describe('JJ Log Context Menu E2E', () => {
     test('Revert creates a direct child of the clicked commit', async () => {
         const { initial, commit1, commit2 } = nodes;
         const initialRow = await waitForLogCommitRow(page, 'initial');
-        await rightClickAndSelect(page, initialRow, 'Revert');
+        await rightClickGraphAndSelect(page, initialRow, 'Revert');
         await waitForLogCommitRow(page, /Revert "initial"/);
 
         const revert = `children(${initial.changeId}) ~ (${commit1.changeId} | ${commit2.changeId})`;
@@ -176,7 +177,7 @@ test.describe('JJ Log Context Menu E2E', () => {
         await selectCommits([commit2Row, commit1Row]);
 
         // Right click and New Before
-        await rightClickAndSelect(page, commit2Row, 'New Before');
+        await rightClickGraphAndSelect(page, commit2Row, 'New Before');
 
         // After "New Before" on multi-select [commit2, commit1]: a new empty commit
         // is inserted before both (as their new parent), and @ moves there.
@@ -190,28 +191,93 @@ test.describe('JJ Log Context Menu E2E', () => {
         ]);
     });
 
-    test('New After (Single)', async () => {
+    test('New After (Single) shows its icon and runs from the graph menu', async ({ vscode }) => {
+        const testInfo = test.info();
+        const pageErrors: Error[] = [];
+        const onPageError = (error: Error) => pageErrors.push(error);
+        page.on('pageerror', onPageError);
         const webview = await getLogWebview(page);
-
-        await expect(webview.locator('.commit-row', { hasText: 'initial' })).toBeVisible();
-
         const commit2Id = nodes.commit2.changeId;
         const commit1Id = nodes.commit1.changeId;
         const initialId = nodes.initial.changeId;
-
-        // New After initial
         const initialRow = webview.locator('.commit-row', { hasText: 'initial' });
-        await rightClickAndSelect(page, initialRow, 'New After');
+        const menu = webview.getByTestId('context-menu');
+        const item = menu.getByRole('menuitem', { name: 'New After', exact: true });
+        const originalTheme = await vscode.evaluate((api) =>
+            api.workspace.getConfiguration('workbench').get('colorTheme'),
+        );
 
-        // After "New After" initial:
-        // root -> dummyId -> initial -> middle (@) -> {commit1, commit2}
-        await waitForTree(repo, [
-            { changeId: commit1Id, description: 'commit1', parents: '*' },
-            { changeId: commit2Id, description: 'commit2', parents: '*' },
-            { isWorkingCopy: true, changeId: '*', description: '(empty)', parents: initialId },
-            { changeId: initialId, description: 'initial', parents: dummyId },
-            { changeId: dummyId, description: 'dummy', parents: ROOT_ID },
-        ]);
+        try {
+            await recordGifFlow(
+                page,
+                async (capture) => {
+                    await expect(initialRow).toBeVisible();
+                    await capture();
+                    await initialRow.click({ button: 'right' });
+                    const squash = menu.getByRole('menuitem', { name: 'Squash Descendants', exact: true });
+                    for (const [icon, font] of [
+                        [item.locator('.codicon-arrow-small-up'), 'codicon'],
+                        [squash.locator('.jj-icon-squash-into'), 'jj-view-icons'],
+                    ] as const) {
+                        await expect(icon).toBeVisible();
+                        await expect
+                            .poll(() =>
+                                icon.evaluate(async (element, expectedFont) => {
+                                    await document.fonts.ready;
+                                    const glyph = getComputedStyle(element, '::before');
+                                    return (
+                                        glyph.content !== 'none' &&
+                                        glyph.content !== 'normal' &&
+                                        glyph.fontFamily.includes(expectedFont) &&
+                                        document.fonts.check(`16px "${expectedFont}"`)
+                                    );
+                                }, font),
+                            )
+                            .toBe(true);
+                    }
+                    await item.scrollIntoViewIfNeeded();
+                    await menu.screenshot({ path: testInfo.outputPath('graph-context-menu.png') });
+                    await capture();
+
+                    await page.keyboard.press('Escape');
+                    await expect(menu).toBeHidden();
+                    await rightClickGraphAndSelect(page, initialRow, 'New After');
+                    await waitForTree(repo, [
+                        { changeId: commit1Id, description: 'commit1', parents: '*' },
+                        { changeId: commit2Id, description: 'commit2', parents: '*' },
+                        { isWorkingCopy: true, changeId: '*', description: '(empty)', parents: initialId },
+                        { changeId: initialId, description: 'initial', parents: dummyId },
+                        { changeId: dummyId, description: 'dummy', parents: ROOT_ID },
+                    ]);
+                    await expect(menu).toBeHidden();
+                    await capture();
+                },
+                { outputPath: testInfo.outputPath('graph-context-menu.gif') },
+            );
+
+            const darkBackground = await webview.evaluate(() => getComputedStyle(document.body).backgroundColor);
+            await vscode.evaluate(async (api) => {
+                await api.workspace
+                    .getConfiguration('workbench')
+                    .update('colorTheme', 'Default Light Modern', api.ConfigurationTarget.Global);
+            });
+            await expect
+                .poll(() => webview.evaluate(() => getComputedStyle(document.body).backgroundColor))
+                .not.toBe(darkBackground);
+            await initialRow.click({ button: 'right' });
+            await item.scrollIntoViewIfNeeded();
+            await menu.screenshot({ path: testInfo.outputPath('graph-context-menu-light.png') });
+            await page.keyboard.press('Escape');
+            await expect(menu).toBeHidden();
+            expect(pageErrors).toEqual([]);
+        } finally {
+            page.off('pageerror', onPageError);
+            await vscode.evaluate(async (api, _extension, theme) => {
+                await api.workspace
+                    .getConfiguration('workbench')
+                    .update('colorTheme', theme, api.ConfigurationTarget.Global);
+            }, originalTheme);
+        }
     });
 
     test('Multi-select New After', async () => {
@@ -240,7 +306,7 @@ test.describe('JJ Log Context Menu E2E', () => {
         await selectCommits([commit2Row, commit1Row]);
 
         // Right click and New After
-        await rightClickAndSelect(page, commit2Row, 'New After');
+        await rightClickGraphAndSelect(page, commit2Row, 'New After');
 
         // After "New After" on multi-select [commit2, commit1]: a new empty commit
         // is inserted after both (as their new child).
@@ -265,7 +331,7 @@ test.describe('JJ Log Context Menu E2E', () => {
         const commit1Id = nodes.commit1.changeId;
 
         // Edit commit 1
-        await rightClickAndSelect(page, commit1Row, 'Edit');
+        await rightClickGraphAndSelect(page, commit1Row, 'Edit');
 
         // Verification: @ should move to commit1
         await expect(async () => {
@@ -279,7 +345,7 @@ test.describe('JJ Log Context Menu E2E', () => {
         const commit1Row = webview.locator('.commit-row', { hasText: 'commit1' });
 
         // Duplicate commit 1
-        await rightClickAndSelect(page, commit1Row, 'Duplicate');
+        await rightClickGraphAndSelect(page, commit1Row, 'Duplicate');
 
         // Verification: a new commit should be created with the same parent
         // Note: jj duplicate does NOT move @.
@@ -309,7 +375,7 @@ test.describe('JJ Log Context Menu E2E', () => {
         await selectCommits([commit1Row, commit2Row]);
 
         // Merge selection
-        await rightClickAndSelect(page, commit1Row, 'New Merge Change');
+        await rightClickGraphAndSelect(page, commit1Row, 'New Merge Change');
 
         // Verification: a new merge commit should be created
         await waitForTree(repo, [
@@ -331,7 +397,7 @@ test.describe('JJ Log Context Menu E2E', () => {
 
         // Select commit2 as the destination, then right-click commit1 to rebase it
         await selectCommits([commit2Row]);
-        await rightClickAndSelect(page, commit1Row, 'Rebase onto Selected');
+        await rightClickGraphAndSelect(page, commit1Row, 'Rebase onto Selected');
 
         // Verification: commit1 should now be a child of commit2
         await waitForTree(repo, [
@@ -354,7 +420,7 @@ test.describe('JJ Log Context Menu E2E', () => {
 
         // 3. Right-click the bookmark pill and select "Delete Bookmark"
         await expect(async () => {
-            await rightClickAndSelect(page, bookmarkPill, 'Delete Bookmark');
+            await rightClickGraphAndSelect(page, bookmarkPill, 'Delete Bookmark');
 
             // 4. Verification: the bookmark pill should disappear
             await expect(bookmarkPill).toBeHidden({ timeout: 10000 });
@@ -367,7 +433,7 @@ test.describe('JJ Log Context Menu E2E', () => {
 
         // Set bookmark on commit 1 (retry the whole sequence)
         await expect(async () => {
-            await rightClickAndSelect(page, commit1Row, 'Set Bookmark');
+            await rightClickGraphAndSelect(page, commit1Row, 'Set Bookmark');
 
             // Wait for QuickPick/InputBox to appear. The InputBox has an input.input element.
             const quickInput = page.locator('.quick-input-widget').filter({ visible: true });
@@ -402,7 +468,7 @@ test.describe('JJ Log Context Menu E2E', () => {
         // Re-locate one last time for the context menu action
         const finalRow = webview.locator('.commit-row', { hasText: 'commit1' });
         // Absorb into commit 1
-        await rightClickAndSelect(page, finalRow, 'Absorb');
+        await rightClickGraphAndSelect(page, finalRow, 'Absorb');
 
         // Verification: commit 1 should now have the change, and f.txt should no longer be modified in @
         await expect(async () => {
@@ -418,7 +484,7 @@ test.describe('JJ Log Context Menu E2E', () => {
         const initialRow = await waitForLogCommitRow(page, { changeId: nodes.initial.changeId });
 
         // Show Multi-File Diff
-        await rightClickAndSelect(page, initialRow, 'Show Multi-File Diff');
+        await rightClickGraphAndSelect(page, initialRow, 'Show Multi-File Diff');
 
         // Verification: A diff editor should open.
         const shortId = nodes.initial.changeId.substring(0, 3);
@@ -431,7 +497,7 @@ test.describe('JJ Log Context Menu E2E', () => {
         const initialRow = await waitForLogCommitRow(page, { changeId: nodes.initial.changeId });
 
         // Select Compare All Files with Revision...
-        await rightClickAndSelect(page, initialRow, 'Compare All Files with Revision...');
+        await rightClickGraphAndSelect(page, initialRow, 'Compare All Files with Revision...');
 
         // Verification: A diff editor tab should open.
         const shortId = nodes.initial.changeId.substring(0, 3);
@@ -456,7 +522,7 @@ test.describe('JJ Log Context Menu E2E', () => {
             });
 
             // 3. Trigger "Upload"
-            await rightClickAndSelect(page, commit1Row, 'Upload');
+            await rightClickGraphAndSelect(page, commit1Row, 'Upload');
 
             // 4. Assert "Upload failed"
             const toastContainer = page.locator('.notifications-toasts');
@@ -483,7 +549,7 @@ test.describe('JJ Log Context Menu E2E', () => {
             repo.bookmark('test-branch', changeId);
 
             // 5. Trigger "Upload"
-            await rightClickAndSelect(page, commit1Row, 'Upload');
+            await rightClickGraphAndSelect(page, commit1Row, 'Upload');
 
             // 6. Verify the commit reached the remote repo
             const pushedCommitId = repo.getCommitId('test-branch');
@@ -500,7 +566,7 @@ test.describe('JJ Log Context Menu E2E', () => {
             repo.bookmark('to-advance', initialChangeId);
 
             // 2. Trigger "Advance Bookmark" on commit1
-            await rightClickAndSelect(page, commit1Row, 'Advance Bookmark');
+            await rightClickGraphAndSelect(page, commit1Row, 'Advance Bookmark');
 
             // 3. Verify bookmark moved to commit1 locally
             const targetCommitId = repo.getCommitId(nodes.commit1.changeId);
@@ -527,7 +593,7 @@ test.describe('JJ Log Context Menu E2E', () => {
             repo.bookmark('sync-branch', initialChangeId);
 
             // 5. Trigger "Advance Bookmark & Upload" on commit1
-            await rightClickAndSelect(page, commit1Row, 'Advance Bookmark & Upload');
+            await rightClickGraphAndSelect(page, commit1Row, 'Advance Bookmark & Upload');
 
             // 6. Verify bookmark was advanced locally and pushed to remote
             const pushedCommitId = repo.getCommitId(nodes.commit1.changeId);

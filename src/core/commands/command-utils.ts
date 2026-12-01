@@ -388,11 +388,14 @@ export function extractSelectedOrArgRevisions(args: unknown[], selectedRevisions
  */
 export function resolveRevisionsWithSelection(
     args: unknown[],
-    scmProvider?: { getSelectedCommitIds?: () => string[] },
+    selectionSource?: { getSelectedCommitIds?: () => string[] },
     fallback = '@',
 ): string[] {
     const argRevisions = extractRevisions(args);
-    const selectedIds = scmProvider?.getSelectedCommitIds?.() ?? [];
+    if (argRevisions.length > 1) {
+        return argRevisions;
+    }
+    const selectedIds = selectionSource?.getSelectedCommitIds?.() ?? [];
 
     if (argRevisions.length > 0) {
         const target = argRevisions[0];

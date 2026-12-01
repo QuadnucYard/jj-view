@@ -3,8 +3,6 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import type { IContextKeyService } from './context-key-service';
-import { DEFAULT_PACKAGE_JSON_CONTRIBUTES } from './default-menus';
 import type {
     PackageJsonContributes,
     RawCommandContribution,
@@ -12,7 +10,7 @@ import type {
     ResolvedMenuItem,
     ResolvedMenuItemGroup,
 } from './menu-types';
-import { WhenEvaluator } from './when-evaluator';
+import { type ContextSource, WhenEvaluator } from './when-evaluator';
 
 export function resolveIconClass(icon: string | { light?: string; dark?: string } | undefined): string | undefined {
     if (!icon) {
@@ -61,8 +59,8 @@ export class MenuRegistry {
     private readonly _commands = new Map<string, RawCommandContribution>();
     private readonly _menus = new Map<string, RawMenuItemContribution[]>();
 
-    constructor(initialContributes?: PackageJsonContributes) {
-        this.registerContributes(initialContributes ?? DEFAULT_PACKAGE_JSON_CONTRIBUTES);
+    constructor(initialContributes: PackageJsonContributes) {
+        this.registerContributes(initialContributes);
     }
 
     public registerContributes(contributes: PackageJsonContributes): void {
@@ -84,7 +82,7 @@ export class MenuRegistry {
         return this._commands.get(commandId);
     }
 
-    public getMenuItems(menuId: string, context: IContextKeyService): ResolvedMenuItem[] {
+    public getMenuItems(menuId: string, context: ContextSource): ResolvedMenuItem[] {
         const rawItems = this._menus.get(menuId);
         if (!rawItems || rawItems.length === 0) {
             return [];
@@ -126,12 +124,12 @@ export class MenuRegistry {
         return resolved;
     }
 
-    public getInlineActions(menuId: string, context: IContextKeyService): ResolvedMenuItem[] {
+    public getInlineActions(menuId: string, context: ContextSource): ResolvedMenuItem[] {
         const allItems = this.getMenuItems(menuId, context);
         return allItems.filter((item) => item.isInline);
     }
 
-    public getContextActions(menuId: string, context: IContextKeyService): ResolvedMenuItemGroup[] {
+    public getContextActions(menuId: string, context: ContextSource): ResolvedMenuItemGroup[] {
         const allItems = this.getMenuItems(menuId, context);
         if (allItems.length === 0) {
             return [];

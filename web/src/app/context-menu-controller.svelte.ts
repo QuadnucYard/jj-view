@@ -3,13 +3,14 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 import type { JjStatusEntry } from '../../../src/core/jj-types';
+import { GRAPH_MENU_ID } from '../../../src/core/menu/graph-menu-contributions';
+import type { MenuRegistry } from '../../../src/core/menu/menu-registry';
+import type { ResolvedMenuItemGroup } from '../../../src/core/menu/menu-types';
 import type { JjResourceState, ResourceCommand, ResourceDecorations } from '../../../src/core/scm-resource-state';
 import { Uri } from '../../../src/core/uri-utils';
+import { extractVsCodeContext } from '../../../src/core/webview/common/menu/context-menu-utils';
 import type { EditorChatContextSelection } from '../diff/chat-context-selection';
 import type { ContextKeyService } from '../menu/context-key-service';
-import { extractVsCodeContext } from '../menu/context-menu-utils';
-import type { MenuRegistry } from '../menu/menu-registry';
-import type { ResolvedMenuItemGroup } from '../menu/menu-types';
 
 export interface ContextMenuState {
     visible: boolean;
@@ -130,7 +131,7 @@ export class ContextMenuController {
             e.preventDefault();
         }
 
-        const menuId = typeof context.menuId === 'string' ? context.menuId : 'webview/context';
+        const menuId = typeof context.menuId === 'string' ? context.menuId : GRAPH_MENU_ID;
         if (menuId === 'editor/context') {
             this.contextMenuSelectionSnapshot = this.deps.resolveActiveChatContextSelection();
         } else {

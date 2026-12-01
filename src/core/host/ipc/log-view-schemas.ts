@@ -29,9 +29,12 @@ export const ActionPayloadSchema = z.object({
     changeIdShortest: z.string().optional(),
     isDivergent: z.boolean().optional(),
     changeIdOffset: z.number().optional(),
-    selectedCommitIds: z.array(z.string()).optional(),
 });
 export type ActionPayload = z.infer<typeof ActionPayloadSchema>;
+
+const GraphMenuContextSchema = z.record(z.string(), z.unknown());
+export type GraphMenuContext = z.infer<typeof GraphMenuContextSchema>;
+const GraphContextMenuSchema = z.object({ context: GraphMenuContextSchema });
 
 export const LogViewToHostMessageSchema = z.discriminatedUnion('type', [
     z.object({ type: z.literal('webviewLoaded') }),
@@ -148,9 +151,10 @@ export const LogViewToHostMessageSchema = z.discriminatedUnion('type', [
         type: z.literal('openCodeForge'),
         payload: z.object({ url: z.string() }),
     }),
+    z.object({ type: z.literal('getContextMenu'), payload: GraphContextMenuSchema }),
     z.object({
-        type: z.literal('contextMenu'),
-        payload: ActionPayloadSchema,
+        type: z.literal('runContextMenuCommand'),
+        payload: GraphContextMenuSchema.extend({ command: z.string() }),
     }),
 ]);
 export type LogViewToHostMessage = z.infer<typeof LogViewToHostMessageSchema>;
@@ -161,6 +165,7 @@ export const LogViewPayloadSchema = z.object({
     workspaces: z.array(JjWorkspaceSchema).optional(),
     workspaceName: z.string().optional(),
     repositoryPath: z.string().optional(),
+    graphContextMenuEnabled: z.boolean().optional(),
     selectedCommitIds: z.array(z.string()).optional(),
     loading: z.boolean().optional(),
     minChangeIdLength: z.number().optional(),

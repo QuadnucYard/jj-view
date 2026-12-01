@@ -109,6 +109,46 @@ afterAll(() => {
 });
 
 describe('LogApp Client Component Lifecycle with LogViewController', () => {
+    it('lets VS Code handle context menu events until the host enables the popup', async () => {
+        const messages: unknown[] = [];
+        const bridge = createTestBridge((message) => messages.push(message));
+        const target = document.createElement('div');
+        document.body.appendChild(target);
+        const unmount = clientMod.mountLogApp(target, bridge.transport);
+        const repositoryPath = '/repo';
+        const contextMenuEvent = () => new MouseEvent('contextmenu', { bubbles: true, cancelable: true });
+
+        try {
+            bridge.messenger.postMessage({ type: 'update', payload: { commits: [], repositoryPath } });
+            await expect
+                .poll(() => target.querySelector('.log-view')?.getAttribute('data-vscode-context'))
+                .toBe(JSON.stringify({ graphRepositoryPath: repositoryPath }));
+            const row = document.createElement('div');
+            const rowContext = { preventDefaultContextMenuItems: true, changeId: 'clicked' };
+            row.dataset.vscodeContext = JSON.stringify(rowContext);
+            target.querySelector('.log-view')?.appendChild(row);
+
+            expect(row.dispatchEvent(contextMenuEvent())).toBe(true);
+            expect(messages).not.toContainEqual(expect.objectContaining({ type: 'getContextMenu' }));
+
+            bridge.messenger.postMessage({
+                type: 'update',
+                payload: { commits: [], repositoryPath, graphContextMenuEnabled: true },
+            });
+            await expect.poll(() => row.dispatchEvent(contextMenuEvent())).toBe(false);
+            expect(messages).toContainEqual(
+                expect.objectContaining({
+                    type: 'getContextMenu',
+                    payload: { context: { graphRepositoryPath: repositoryPath, ...rowContext } },
+                }),
+            );
+        } finally {
+            unmount();
+            target.remove();
+            bridge.dispose();
+        }
+    });
+
     it('transitions from loading -> no-repo -> error -> loaded commits -> no-repo', async () => {
         const brokenRepo = new TestRepo();
         const validRepo = new TestRepo();

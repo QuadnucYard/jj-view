@@ -8,11 +8,41 @@ import * as vscode from 'vscode';
 import { CodeForgeRegistry } from '../core/code-forge-registry';
 import { JjRepositoryManager } from '../core/jj-repository-manager';
 import { NO_OP_LOGGER } from '../core/jj-service';
+import { GRAPH_MENU_ID } from '../core/menu/graph-menu-contributions';
 import { Uri } from '../core/uri-utils';
 import { VsCodeLogWebviewProvider } from '../vscode/providers/vscode-log-webview-provider';
 import { FakeHostEnvironment } from './fake-host-environment';
 import { TestRepo } from './test-repo';
 import { createMock } from './test-utils';
+
+describe('Graph context menu capability', () => {
+    test.each([true, false])('advertises the popup when its command metadata is valid (%s)', (valid) => {
+        const command = 'jj-view.newAfter';
+        const packageJSON = {
+            contributes: {
+                commands: [
+                    valid ? { command, title: 'New After' } : { command },
+                    { command: 'unrelated.command', title: { value: 'Unrelated' } },
+                ],
+                menus: { [GRAPH_MENU_ID]: [{ command }] },
+            },
+        };
+        const warn = vi.fn();
+        const provider = new VsCodeLogWebviewProvider(
+            Uri.file('/extension'),
+            undefined,
+            () => {},
+            createMock<vscode.ExtensionContext>({ extension: createMock<vscode.Extension<unknown>>({ packageJSON }) }),
+            { ...NO_OP_LOGGER, warn },
+        );
+        try {
+            expect(Boolean(provider.controller.getState().graphContextMenuEnabled)).toBe(valid);
+            expect(warn).toHaveBeenCalledTimes(valid ? 0 : 1);
+        } finally {
+            provider.dispose();
+        }
+    });
+});
 
 describe('Log webview recovery', () => {
     let repo: TestRepo;

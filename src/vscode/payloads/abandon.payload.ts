@@ -6,14 +6,17 @@ import type { AbandonPayload } from '../../core/commands/abandon';
 import { extractRevisions, isCurrentWorkingCopyResourceGroup } from '../../core/commands/command-utils';
 import type { VsCodeScmProvider } from '../providers/vscode-scm-provider';
 
-export function createAbandonPayload(args: unknown[], scmProvider?: VsCodeScmProvider): AbandonPayload {
+export function createAbandonPayload(
+    args: unknown[],
+    selectionSource?: Pick<VsCodeScmProvider, 'getSelectedCommitIds'>,
+): AbandonPayload {
     let revisions: string[] = [];
 
     if (args.some((arg) => isCurrentWorkingCopyResourceGroup(arg))) {
         revisions = ['@'];
     } else {
         const argRevisions = extractRevisions(args);
-        const selectedRevisions = scmProvider?.getSelectedCommitIds() ?? [];
+        const selectedRevisions = selectionSource?.getSelectedCommitIds() ?? [];
 
         if (argRevisions.length > 1) {
             revisions = argRevisions;

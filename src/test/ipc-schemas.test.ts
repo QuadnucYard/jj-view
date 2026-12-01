@@ -205,8 +205,14 @@ describe('IPC Schemas Unit Tests', () => {
             ).toBe(true);
             expect(
                 LogViewToHostMessageSchema.safeParse({
-                    type: 'contextMenu',
-                    payload: { changeId: 'x', selectedCommitIds: ['x', 'y'] },
+                    type: 'getContextMenu',
+                    payload: { context: { graphRepositoryPath: '/repo', changeId: 'x' } },
+                }).success,
+            ).toBe(true);
+            expect(
+                LogViewToHostMessageSchema.safeParse({
+                    type: 'runContextMenuCommand',
+                    payload: { command: 'jj-view.newAfter', context: { graphRepositoryPath: '/repo', changeId: 'x' } },
                 }).success,
             ).toBe(true);
         });

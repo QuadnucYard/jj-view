@@ -4,7 +4,7 @@
  */
 
 import { type AsyncEvent, AsyncEventEmitter, type Disposable } from '../../../src/core/host/events';
-import type { ContextSource } from './when-evaluator';
+import type { ContextSource } from '../../../src/core/menu/when-evaluator';
 
 export interface IContextKeyService extends ContextSource, Disposable {
     get<T = unknown>(key: string): T | undefined;

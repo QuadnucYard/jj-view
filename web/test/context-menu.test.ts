@@ -5,13 +5,14 @@
 
 import { render } from 'svelte/server';
 import { describe, expect, it } from 'vitest';
+import { MenuRegistry } from '../../src/core/menu/menu-registry';
 import BookmarkPill from '../../src/core/webview/common/components/BookmarkPill.svelte';
 import TagPill from '../../src/core/webview/common/components/TagPill.svelte';
 import WorkspacePill from '../../src/core/webview/common/components/WorkspacePill.svelte';
-import ContextMenu from '../src/menu/ContextMenu.svelte';
+import ContextMenu from '../../src/core/webview/common/menu/ContextMenu.svelte';
+import { type ContextNodeLike, extractVsCodeContext } from '../../src/core/webview/common/menu/context-menu-utils';
 import { ContextKeyService } from '../src/menu/context-key-service';
-import { type ContextNodeLike, extractVsCodeContext } from '../src/menu/context-menu-utils';
-import { MenuRegistry } from '../src/menu/menu-registry';
+import { DEFAULT_PACKAGE_JSON_CONTRIBUTES } from '../src/menu/default-menus';
 
 function createMockNode(attrs: Record<string, string>, parent: ContextNodeLike | null = null): ContextNodeLike {
     return {
@@ -95,7 +96,7 @@ describe('Generalized Context Menu System', () => {
     });
 
     describe('Webview Context Menu Contributed Actions', () => {
-        const menuRegistry = new MenuRegistry();
+        const menuRegistry = new MenuRegistry(DEFAULT_PACKAGE_JSON_CONTRIBUTES);
         const rootContext = new ContextKeyService();
 
         it('offers copying for local and remote badges and only copies paths for resolved workspaces', () => {

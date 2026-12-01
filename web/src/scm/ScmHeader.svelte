@@ -3,9 +3,9 @@
   SPDX-License-Identifier: Apache-2.0
 -->
 <script lang="ts">
+import type { MenuRegistry } from '../../../src/core/menu/menu-registry';
+import type { ResolvedMenuItem } from '../../../src/core/menu/menu-types';
 import type { IContextKeyService } from '../menu/context-key-service';
-import type { MenuRegistry } from '../menu/menu-registry';
-import type { ResolvedMenuItem } from '../menu/menu-types';
 
 interface Props {
     title?: string;

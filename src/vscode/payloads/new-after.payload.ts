@@ -7,7 +7,10 @@ import { resolveRevisionsWithSelection } from '../../core/commands/command-utils
 import type { NewAfterPayload } from '../../core/commands/new-after';
 import type { VsCodeScmProvider } from '../providers/vscode-scm-provider';
 
-export function createNewAfterPayload(args: unknown[], scmProvider?: VsCodeScmProvider): NewAfterPayload {
-    const revisions = resolveRevisionsWithSelection(args, scmProvider);
+export function createNewAfterPayload(
+    args: unknown[],
+    selectionSource?: Pick<VsCodeScmProvider, 'getSelectedCommitIds'>,
+): NewAfterPayload {
+    const revisions = resolveRevisionsWithSelection(args, selectionSource);
     return { revisions };
 }

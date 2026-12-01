@@ -14,6 +14,7 @@ import { type Disposable, type Event, EventEmitter } from '../host/events';
 import type { HostEnvironment } from '../host/host-environment';
 import {
     type ActionPayload,
+    type GraphMenuContext,
     type LogViewHostToWebviewMessage,
     type LogViewPayload,
     type LogViewToHostMessage,
@@ -32,6 +33,8 @@ import type { JjRepository } from '../jj-repository';
 import type { JjRepositoryManager } from '../jj-repository-manager';
 import type { JjService, RebaseOptions } from '../jj-service';
 import type { JjLogEntry, JjWorkspace } from '../jj-types';
+import { GRAPH_MENU_ID } from '../menu/graph-menu-contributions';
+import type { MenuRegistry } from '../menu/menu-registry';
 import { getTrunkBookmarkCandidates, type TrunkBookmark } from '../trunk-bookmark';
 import { Uri } from '../uri-utils';
 
@@ -40,6 +43,7 @@ export interface LogViewControllerOptions {
     messenger?: WebviewPostMessageLike;
     logger?: LoggerChannel;
     onSelectionChange?: (commitIds: string[]) => void;
+    contextMenu?: { registry: MenuRegistry; webviewId: string };
 }
 
 export class LogViewController implements Disposable {
@@ -199,6 +203,7 @@ export class LogViewController implements Disposable {
             )?.name,
             trunkBookmark: this._trunkBookmark,
             repositoryPath: this._repo?.rootUri.fsPath,
+            ...(this._options?.contextMenu ? { graphContextMenuEnabled: true } : {}),
             selectedCommitIds: [...this._selectedCommitIds],
             loading: this._loadingRepository,
             minChangeIdLength: this._minChangeIdLength,
@@ -829,6 +834,25 @@ export class LogViewController implements Disposable {
         return this._host.commands.executeCommand(commandId, ...args, { graphRepositoryRoot: this._repo.rootUri });
     }
 
+    private getContextMenuActions(context: GraphMenuContext) {
+        const menu = this._options?.contextMenu;
+        const repo = this._repo;
+        if (!menu || !repo || context.graphRepositoryPath !== repo.rootUri.fsPath) {
+            return [];
+        }
+
+        const provider = repo.codeForge.activeProvider;
+        const keys = new Map(Object.entries(context));
+        keys.set('webviewId', menu.webviewId);
+        keys.set('config.jj-view.alwaysUploadStack', this._host.config.get('alwaysUploadStack', false));
+        keys.set('jj.codeForgeProvider', provider?.id);
+        keys.set(JjContextKey.CodeForgeUploadModel, provider?.uploadModel);
+        for (const actionId of TOGGLEABLE_COMMIT_ACTIONS) {
+            keys.set(`jj.commitActionVisible.${actionId}`, !this._hiddenActions.includes(actionId));
+        }
+        return menu.registry.getContextActions(GRAPH_MENU_ID, keys);
+    }
+
     private _createRpcReceiver(): WebviewRpcReceiver<LogViewToHostMessage, LogViewHostToWebviewMessage> {
         return createWebviewRpcReceiver<LogViewToHostMessage, LogViewHostToWebviewMessage>(
             LogViewToHostMessageSchema,
@@ -1016,8 +1040,15 @@ export class LogViewController implements Disposable {
                 setContextKey: async (msg) => {
                     await this._host.commands.setContextKey(msg.key, msg.value);
                 },
-                contextMenu: async (msg) => {
-                    await this.executeGraphCommand('jj-view.contextMenu', msg);
+                getContextMenu: ({ context }) => this.getContextMenuActions(context),
+                runContextMenuCommand: async ({ command, context }) => {
+                    const groups = this.getContextMenuActions(context);
+                    if (groups.some((group) => group.items.some((item) => item.command === command))) {
+                        await this.executeGraphCommand(command, {
+                            ...context,
+                            webview: this._options?.contextMenu?.webviewId,
+                        });
+                    }
                 },
                 selectionChange: async (msg) => {
                     const hasImmutable = Boolean(msg.hasImmutableSelection);

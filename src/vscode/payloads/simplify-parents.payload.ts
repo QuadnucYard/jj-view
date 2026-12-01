@@ -6,7 +6,10 @@ import { extractSelectedOrArgRevisions } from '../../core/commands/command-utils
 import type { SimplifyParentsPayload } from '../../core/commands/simplify-parents';
 import type { VsCodeScmProvider } from '../providers/vscode-scm-provider';
 
-export function createSimplifyParentsPayload(args: unknown[], scmProvider?: VsCodeScmProvider): SimplifyParentsPayload {
-    const selectedRevisions = scmProvider?.getSelectedCommitIds() ?? [];
+export function createSimplifyParentsPayload(
+    args: unknown[],
+    selectionSource?: Pick<VsCodeScmProvider, 'getSelectedCommitIds'>,
+): SimplifyParentsPayload {
+    const selectedRevisions = selectionSource?.getSelectedCommitIds() ?? [];
     return { revisions: extractSelectedOrArgRevisions(args, selectedRevisions) };
 }

@@ -3,12 +3,12 @@
   SPDX-License-Identifier: Apache-2.0
 -->
 <script lang="ts">
+import type { MenuRegistry } from '../../../src/core/menu/menu-registry';
+import type { ResolvedMenuItem } from '../../../src/core/menu/menu-types';
 import LogApp from '../../../src/core/webview/log/LogApp.svelte';
 import { initBridge } from '../../../src/core/webview/transport/bridge.svelte';
 import type { WebviewTransport } from '../../../src/core/webview/transport/types';
 import { ContextKeyService, type IContextKeyService } from '../menu/context-key-service';
-import type { MenuRegistry } from '../menu/menu-registry';
-import type { ResolvedMenuItem } from '../menu/menu-types';
 
 interface Props {
     transport: WebviewTransport;
