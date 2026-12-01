@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import * as fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
@@ -40,16 +41,61 @@ const htmlDevTransformPlugin: Plugin = {
         const injectedConfig = `<script>window.__JJ_VIEW_CONFIG__ = { port: ${backendPort} };</script>`;
         return html
             .replace('<link rel="stylesheet" href="/dist/app.css">', '')
+            .replace('<script src="/preload.js"></script>', '<script src="/dist/preload.js"></script>')
             .replace(
-                '<script src="/dist/app.js"></script>',
+                /<script[^>]*\bsrc="\/dist\/app\.js"[^>]*><\/script>/,
                 `${injectedConfig}\n    <script type="module" src="/src/main.ts"></script>`,
             );
     },
 };
 
+const distDir = path.join(currentDir, 'dist');
+const distMimeTypes: Record<string, string> = {
+    '.css': 'text/css',
+    '.js': 'application/javascript',
+    '.json': 'application/json',
+    '.map': 'application/json',
+    '.svg': 'image/svg+xml',
+    '.ttf': 'font/ttf',
+    '.woff': 'font/woff',
+    '.woff2': 'font/woff2',
+};
+
+// `web/dist` holds build artifacts produced by `pnpm build:web` (or copied from
+// node_modules). They are consumed verbatim at runtime: `pierre-worker.js` is
+// fetched as text and turned into a worker Blob, and its lazy `./wasm-*.js`
+// import is never part of the copied output. Vite's import analysis would try
+// to resolve that import and fail, so serve `/dist` raw in dev, like the Go
+// server does in production.
+const rawDistAssetsPlugin: Plugin = {
+    name: 'raw-dist-assets',
+    configureServer(server) {
+        server.middlewares.use((req, res, next) => {
+            if (req.method !== 'GET' && req.method !== 'HEAD') {
+                return next();
+            }
+            const pathname = new URL(req.url ?? '/', 'http://127.0.0.1').pathname;
+            if (!pathname.startsWith('/dist/')) {
+                return next();
+            }
+            const filePath = path.join(currentDir, pathname);
+            if (!filePath.startsWith(`${distDir}${path.sep}`)) {
+                return next();
+            }
+            fs.readFile(filePath, (err, data) => {
+                if (err) {
+                    return next();
+                }
+                res.setHeader('Content-Type', distMimeTypes[path.extname(pathname)] ?? 'application/octet-stream');
+                res.end(req.method === 'HEAD' ? undefined : data);
+            });
+        });
+    },
+};
+
 export default defineConfig({
     root: currentDir,
-    plugins: [browserShimsVitePlugin, svelte(), htmlDevTransformPlugin],
+    plugins: [browserShimsVitePlugin, svelte(), htmlDevTransformPlugin, rawDistAssetsPlugin],
     define: {
         'process.env.NODE_ENV': '"development"',
     },
