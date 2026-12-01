@@ -1221,9 +1221,14 @@ const detailsWebviewCache = new WeakMap<Page, Frame>();
  * Finds the webview frame containing the Commit Details panel.
  * Re-fetches frames on poll to handle detached frames.
  */
-export async function getDetailsWebview(page: Page): Promise<Frame> {
-    const isTextareaVisible = async (f: Frame) =>
-        await f.locator('#root[data-hydrated="true"] .commit-textarea').isVisible({ timeout: 50 });
+export async function getDetailsWebview(page: Page, changeId?: string): Promise<Frame> {
+    const isTextareaVisible = async (frame: Frame): Promise<boolean> => {
+        const root = frame.locator('#root[data-hydrated="true"]');
+        if (changeId && !(await root.locator(`.id-value[title="${changeId}"]`).count())) {
+            return false;
+        }
+        return root.locator('.commit-textarea').isVisible({ timeout: 50 });
+    };
     const cached = await getCachedWebviewFrame(page, detailsWebviewCache, isTextareaVisible);
     if (cached) {
         return cached;

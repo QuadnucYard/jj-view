@@ -11,6 +11,7 @@ import {
     type DiscriminatedMessage,
     type RpcReceiverHandlers,
     type RpcSenderMethods,
+    type WebviewRpcPendingRequestRegisterable,
     type WebviewRpcReceiverOptions,
     type WebviewRpcSenderOptions,
 } from '../../host/webview-rpc-dispatcher';
@@ -87,7 +88,7 @@ export function useRpcReceiver<
     schema: z.ZodType<TMessage>,
     handlers: RpcReceiverHandlers<TMessage, K>,
     options?: WebviewRpcReceiverOptions<TOutbound, K>,
-): void {
+): WebviewRpcPendingRequestRegisterable | undefined {
     if (typeof window === 'undefined') {
         return;
     }
@@ -111,6 +112,7 @@ export function useRpcReceiver<
             receiver.dispose();
         };
     });
+    return receiver;
 }
 
 export const useRpcDispatcher = useRpcReceiver;

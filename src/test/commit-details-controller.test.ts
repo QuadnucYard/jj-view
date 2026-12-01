@@ -68,6 +68,20 @@ describe('CommitDetailsController Domain Unit Tests', () => {
         extraRepo = undefined;
     });
 
+    test('retains the layout when saving the changed-files preference fails and allows retry', async () => {
+        await controller.load();
+        vi.spyOn(fakeHost.storage, 'update').mockRejectedValueOnce(new Error('storage unavailable'));
+
+        const setTree = { type: 'setChangedFilesViewMode', payload: { mode: 'tree' } };
+        await controller.handleMessage(setTree);
+        expect(controller.getState()?.changedFilesPresentation?.mode).toBe('list');
+        expect(fakeHost.ui.errorMessages).toContain('Could not save the Changed Files view preference.');
+
+        vi.spyOn(fakeHost.storage, 'get').mockRejectedValueOnce(new Error('storage read unavailable'));
+        await controller.handleMessage(setTree);
+        expect(controller.getState()?.changedFilesPresentation?.mode).toBe('tree');
+    });
+
     test('loads commit details and changes from real repository', async () => {
         testRepo.writeFile('file.txt', 'hello world\n');
         testRepo.describe('initial commit description');

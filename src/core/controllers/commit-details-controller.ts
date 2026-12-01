@@ -8,7 +8,7 @@ import { toError } from '../../utils/error-utils';
 import type { LoggerChannel } from '../../utils/output-channel';
 import { computeUnuploadedComparison } from '../commands/compare-with-uploaded';
 import { type Disposable, type Event, EventEmitter } from '../host/events';
-import type { HostEnvironment } from '../host/host-environment';
+import type { HostEnvironment, HostStorage } from '../host/host-environment';
 import {
     type ChangedFilesPresentation,
     type ChangedFilesViewMode,
@@ -26,6 +26,9 @@ import {
 import type { JjRepository } from '../jj-repository';
 import { StaleWorkspaceError } from '../jj-service';
 import type { JjLogEntry, JjStatusEntry } from '../jj-types';
+
+const CHANGED_FILES_VIEW_KEY = 'commitDetails.changedFilesViewMode';
+const changedFilesViewWrites = new WeakMap<HostStorage, Promise<void>>();
 
 export interface CommitDetailsControllerOptions {
     logger?: LoggerChannel;
@@ -50,7 +53,10 @@ export class CommitDetailsController implements Disposable {
     private _logEntry?: JjLogEntry;
     private _changes?: readonly JjStatusEntry[];
     private _changedFilesViewMode: ChangedFilesViewMode = 'list';
+    private _changedFilesViewWriteVersion = 0;
     private readonly _collapsedChangedFileFolders = new Set<string>();
+    private readonly _changedFilesViewStorage: HostStorage;
+    private readonly _changedFilesViewRead: CoalescingQueue;
     private readonly _pendingLineCounts = new Map<string, Promise<void>>();
     private _loadId = 0;
     private _draftDescription?: string;
@@ -86,6 +92,19 @@ export class CommitDetailsController implements Disposable {
         this._refreshQueue = new CoalescingQueue(async () => {
             await this._refreshDetails();
         });
+
+        // The repository host is shared across tabs, including VS Code custom editors.
+        this._changedFilesViewStorage = repo?.host.storage ?? this._host.storage;
+        this._changedFilesViewRead = new CoalescingQueue(() => this._readChangedFilesViewMode());
+        const storageListener = this._changedFilesViewStorage.onDidChange?.(({ key }) => {
+            if (key === CHANGED_FILES_VIEW_KEY) {
+                void this._changedFilesViewRead.run();
+            }
+        });
+        if (storageListener) {
+            this._disposables.push(storageListener);
+        }
+        void this._changedFilesViewRead.run();
 
         if (this.repo?.codeForge) {
             this._disposables.push(
@@ -128,6 +147,7 @@ export class CommitDetailsController implements Disposable {
     }
 
     public async getInitialPayload(): Promise<CommitDetailsPayload | undefined> {
+        await this._changedFilesViewRead.currentRun;
         if (!this.repo || this._disposed) {
             return undefined;
         }
@@ -705,15 +725,54 @@ export class CommitDetailsController implements Disposable {
         return { mode: this._changedFilesViewMode, collapsedPaths: [...this._collapsedChangedFileFolders] };
     }
 
+    private async _readChangedFilesViewMode(): Promise<void> {
+        const writeVersion = this._changedFilesViewWriteVersion;
+        try {
+            const value = await this._changedFilesViewStorage.get<unknown>(CHANGED_FILES_VIEW_KEY);
+            if (writeVersion === this._changedFilesViewWriteVersion && (value === 'tree' || value === 'list')) {
+                this._publishChangedFilesViewMode(value);
+            }
+        } catch (err) {
+            this._logger?.warn(`Could not load the Changed Files view preference: ${toError(err).message}`);
+        }
+    }
+
+    private _publishChangedFilesViewMode(mode: ChangedFilesViewMode): void {
+        if (!this._disposed && mode !== this._changedFilesViewMode) {
+            this._changedFilesViewMode = mode;
+            this._receiver.sender.changedFilesPresentation(this._getChangedFilesPresentation());
+        }
+    }
+
+    private async _setChangedFilesViewMode(mode: ChangedFilesViewMode): Promise<void> {
+        const storage = this._changedFilesViewStorage;
+        const previous = changedFilesViewWrites.get(storage) ?? Promise.resolve();
+        const write = previous
+            .catch(() => {})
+            .then(async () => {
+                await storage.update(CHANGED_FILES_VIEW_KEY, mode);
+                this._changedFilesViewWriteVersion++;
+                this._publishChangedFilesViewMode(mode);
+            });
+        changedFilesViewWrites.set(storage, write);
+        try {
+            await write;
+        } catch (err) {
+            this._logger?.warn(`Could not save the Changed Files view preference: ${toError(err).message}`);
+            void this._host.ui.showErrorMessage('Could not save the Changed Files view preference.');
+        } finally {
+            if (changedFilesViewWrites.get(storage) === write) {
+                changedFilesViewWrites.delete(storage);
+            }
+        }
+    }
+
     private _createRpcReceiver(): WebviewRpcReceiver<CommitDetailsToHostMessage, CommitDetailsHostToWebviewMessage> {
         return createWebviewRpcReceiver<CommitDetailsToHostMessage, CommitDetailsHostToWebviewMessage>(
             CommitDetailsToHostMessageSchema,
             {
                 refresh: () => this.refresh(),
-                setChangedFilesViewMode: ({ mode }) => {
-                    this._changedFilesViewMode = mode;
-                    this._receiver.sender.changedFilesPresentation(this._getChangedFilesPresentation());
-                },
+                setChangedFilesViewMode: ({ mode }) => this._setChangedFilesViewMode(mode),
                 setChangedFilesFolderCollapsed: ({ paths, collapsed }) => {
                     if (collapsed) {
                         this._collapsedChangedFileFolders.add(paths[paths.length - 1]);

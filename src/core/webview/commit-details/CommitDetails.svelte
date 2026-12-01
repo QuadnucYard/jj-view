@@ -36,6 +36,7 @@ interface Props {
     unsavedDraft?: string;
     files: JjStatusEntry[];
     changedFilesPresentation?: ChangedFilesPresentation;
+    isSwitchingFilesView?: boolean;
     onSetChangedFilesViewMode?: (mode: ChangedFilesViewMode) => void;
     onSetChangedFilesFolderCollapsed?: (paths: string[], collapsed: boolean) => void;
     isLoadingFiles?: boolean;
@@ -76,6 +77,7 @@ let {
     unsavedDraft,
     files,
     changedFilesPresentation,
+    isSwitchingFilesView = false,
     onSetChangedFilesViewMode,
     onSetChangedFilesFolderCollapsed,
     isLoadingFiles = false,
@@ -996,6 +998,7 @@ function handleWindowKeydown(e: KeyboardEvent): void {
                         class="secondary-button files-view-toggle"
                         title={viewToggleLabel}
                         aria-label={viewToggleLabel}
+                        aria-disabled={isSwitchingFilesView}
                         onclick={() => onSetChangedFilesViewMode?.(treeMode ? 'list' : 'tree')}
                     >
                         <span class="codicon codicon-{treeMode ? 'list-flat' : 'list-tree'}" aria-hidden="true"></span>
@@ -1965,6 +1968,9 @@ function handleWindowKeydown(e: KeyboardEvent): void {
         gap: 6px;
     }
 
+    .files-view-toggle[aria-disabled='true'] {
+        cursor: wait;
+    }
 
     .unuploaded-diff-button {
         color: var(--vscode-button-secondaryForeground);

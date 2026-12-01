@@ -84,6 +84,10 @@ test.describe('Commit Details E2E', () => {
 
         test('Toggles compact changed-file folders in the details webview', async () => {
             await (await waitForLogCommitRow(page, 'compact folder fixture')).click();
+            const firstTab = page.getByRole('tab', {
+                name: new RegExp(`^Commit: ${nodes['compact-tree'].changeId.substring(0, 3)}`),
+            });
+            await firstTab.dblclick();
             const details = await getDetailsWebview(page);
             const file = details.locator('[data-file-path="src/core/ui/button.ts"]');
             const folder = details.getByRole('button', { name: 'src/core/ui', exact: true });
@@ -96,8 +100,29 @@ test.describe('Commit Details E2E', () => {
             await expect(folder).toHaveAttribute('aria-expanded', 'false');
             await expect(file).toHaveCount(0);
             await expect(details.locator('[data-file-path="README.md"]')).toBeVisible();
-            await details.getByRole('button', { name: 'View as List' }).click();
-            await expect(file).toHaveText(/src\/core\/ui\/button\.ts/);
+
+            await focusJJLog(page);
+            await (await waitForLogCommitRow(page, 'add feature')).click();
+            const secondTab = await waitForTab(page, new RegExp(`^Commit: ${nodes.feature.changeId.substring(0, 3)}`));
+            await expect(secondTab).toHaveAttribute('aria-selected', 'true');
+            const secondDetails = await getDetailsWebview(page, nodes.feature.changeId);
+            await expect(secondDetails.locator('textarea')).toHaveValue('add feature');
+            await secondDetails.getByRole('button', { name: 'View as List' }).click();
+            await expect(secondDetails.getByRole('button', { name: 'View as Tree' })).toBeVisible();
+
+            await firstTab.click();
+            await expect(firstTab).toHaveAttribute('aria-selected', 'true');
+            const originalDetails = await getDetailsWebview(page, nodes['compact-tree'].changeId);
+            await expect(originalDetails.locator('[data-file-path="src/core/ui/button.ts"]')).toHaveText(
+                /src\/core\/ui\/button\.ts/,
+            );
+            await originalDetails.getByRole('button', { name: 'View as Tree' }).click();
+            await expect(originalDetails.getByRole('button', { name: 'src/core/ui', exact: true })).toHaveAttribute(
+                'aria-expanded',
+                'false',
+            );
+            await originalDetails.getByRole('button', { name: 'View as List' }).click();
+            await expect(originalDetails.getByRole('button', { name: 'View as Tree' })).toBeVisible();
         });
 
         test('Opens with correct ID, description, and file list', async () => {

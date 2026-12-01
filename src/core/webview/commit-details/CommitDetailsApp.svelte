@@ -43,6 +43,7 @@ function getInitialCommit(): CommitDetailsPayload | null {
 
 let detailsCommit = $state<CommitDetailsPayload | null>(initialCommit ?? getInitialCommit());
 let isRefreshing = $state(false);
+let isSwitchingFilesView = $state(false);
 
 $effect(() => {
     if (initialCommit) {
@@ -51,7 +52,7 @@ $effect(() => {
 });
 const sender = useRpcSender<CommitDetailsToHostMessage>(CommitDetailsToHostMessageSchema);
 
-useRpcReceiver<CommitDetailsHostToWebviewMessage>(CommitDetailsHostToWebviewMessageSchema, {
+const receiver = useRpcReceiver<CommitDetailsHostToWebviewMessage>(CommitDetailsHostToWebviewMessageSchema, {
     update: (payload) => {
         detailsCommit = payload;
     },
@@ -68,6 +69,7 @@ useRpcReceiver<CommitDetailsHostToWebviewMessage>(CommitDetailsHostToWebviewMess
     saveFailed: () => {},
     updateDescription: () => {},
 });
+const preferencesSender = useRpcSender<CommitDetailsToHostMessage>(CommitDetailsToHostMessageSchema, { receiver });
 
 $effect(() => {
     void sender.webviewLoaded();
@@ -89,8 +91,19 @@ $effect(() => {
         unsavedDraft={detailsCommit.unsavedDraft}
         files={detailsCommit.files || []}
         changedFilesPresentation={detailsCommit.changedFilesPresentation}
-        onSetChangedFilesViewMode={(mode) => {
-            void sender.setChangedFilesViewMode({ mode });
+        {isSwitchingFilesView}
+        onSetChangedFilesViewMode={async (mode) => {
+            if (isSwitchingFilesView) {
+                return;
+            }
+            isSwitchingFilesView = true;
+            try {
+                await preferencesSender.setChangedFilesViewMode({ mode });
+            } catch {
+                // The receiver also rejects outstanding requests when the tab unmounts.
+            } finally {
+                isSwitchingFilesView = false;
+            }
         }}
         onSetChangedFilesFolderCollapsed={(paths, collapsed) => {
             void sender.setChangedFilesFolderCollapsed({ paths, collapsed });

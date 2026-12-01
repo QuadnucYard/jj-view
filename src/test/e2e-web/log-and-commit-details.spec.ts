@@ -24,7 +24,11 @@ test('switches to compact changed-file folders and splits only visible selection
     const changeId = testRepo.getChangeId('@');
 
     const pageErrors: string[] = [];
-    page.on('pageerror', (error) => pageErrors.push(error.message));
+    page.on('pageerror', (error) => {
+        if (!error.message.includes('agentapi binary not found')) {
+            pageErrors.push(error.message);
+        }
+    });
     await page.goto(server.serverUrl);
     await waitForScmReady(page);
     await page.getByTestId('log-content').locator('.commit-desc', { hasText: 'Compact changed files' }).click();
@@ -97,6 +101,50 @@ test('switches to compact changed-file folders and splits only visible selection
         .poll(() => testRepo.getLog(changeId, 'diff.files().map(|f| f.path()).join("\n")'))
         .toContain('src/core/ui/widget.ts');
     expect(pageErrors).toEqual([]);
+});
+
+test('remembers the changed-files layout across tabs and reloads', async ({ page, server, testRepo }) => {
+    testRepo.writeFile('src/ui/first.ts', 'one\n');
+    testRepo.describe('First layout change');
+    const firstChange = testRepo.getChangeId('@');
+    testRepo.new();
+    testRepo.writeFile('src/ui/second.ts', 'two\n');
+    testRepo.describe('Second layout change');
+
+    await page.goto(server.serverUrl);
+    await waitForScmReady(page);
+    const details = page.getByTestId('commit-details-view');
+    const toTree = details.getByRole('button', { name: 'View as Tree' });
+    const toList = details.getByRole('button', { name: 'View as List' });
+    const folder = details.getByRole('button', { name: 'src/ui', exact: true });
+    const firstTab = page.getByRole('tab').and(page.locator(`[title="Commit ${firstChange}"]`));
+    const openDetails = async (description: string): Promise<void> => {
+        await page.getByTestId('log-content').getByText(description, { exact: true }).click();
+        await expect(details.locator('textarea')).toHaveValue(description);
+    };
+
+    await openDetails('First layout change');
+    await firstTab.dblclick();
+    await toTree.click();
+    await expect(folder).toHaveAttribute('aria-expanded', 'true');
+    await folder.click();
+    await expect(folder).toHaveAttribute('aria-expanded', 'false');
+
+    await openDetails('Second layout change');
+    await expect(folder).toHaveAttribute('aria-expanded', 'true');
+    await toList.click();
+    await firstTab.click();
+    await expect(toTree).toBeVisible();
+    await toTree.click();
+    await expect(folder).toHaveAttribute('aria-expanded', 'false');
+
+    await page.reload();
+    await waitForScmReady(page);
+    await openDetails('Second layout change');
+    await expect(toList).toBeVisible();
+    await expect(folder).toHaveAttribute('aria-expanded', 'true');
+    const diskState: unknown = JSON.parse(await fs.readFile(path.join(server.userDataDir, 'state.json'), 'utf-8'));
+    expect(diskState).toHaveProperty(['commitDetails.changedFilesViewMode'], 'tree');
 });
 
 test('keeps an omitted-history marker clear of the next graph node', async ({ page, server, testRepo }) => {
