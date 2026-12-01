@@ -92,7 +92,7 @@ let vscodeContext = $derived(
         copyName={displayedTrunkRemote ? label : displayName}
         title={trunk ? `Trunk bookmark\n${bookmarkTitle}` : bookmarkTitle}
         {age}
-        style="background-color: color-mix(in srgb, var(--pill-accent) 15%, transparent); color: var(--vscode-foreground); border-color: color-mix(in srgb, var(--pill-accent) 65%, transparent); {style}"
+        style="background-color: var(--bookmark-fill); color: var(--vscode-foreground); border-color: var(--bookmark-border); {style}"
     >
         {#if trunk}
             <span role="img" aria-label="Trunk bookmark" class="codicon codicon-git-branch"></span>
@@ -110,6 +110,8 @@ let vscodeContext = $derived(
 <style>
     .bookmark-wrapper {
         --pill-accent: var(--vscode-charts-blue, var(--vscode-foreground));
+        --bookmark-fill: color-mix(in srgb, var(--pill-accent) 15%, transparent);
+        --bookmark-border: color-mix(in srgb, var(--pill-accent) 65%, transparent);
         display: inline-flex;
         align-items: center;
         min-width: 22px;
@@ -129,7 +131,17 @@ let vscodeContext = $derived(
     }
 
     .bookmark-wrapper.synced {
-        --pill-accent: var(--vscode-charts-blue, var(--vscode-foreground));
+        --pill-accent: color-mix(
+            in srgb,
+            var(--vscode-textLink-foreground, var(--vscode-charts-blue, var(--vscode-foreground))) 65%,
+            var(--vscode-foreground)
+        );
+        --bookmark-fill: color-mix(in srgb, var(--pill-accent) 8%, transparent);
+        --bookmark-border: var(--pill-accent);
+    }
+
+    .bookmark-wrapper.synced .codicon-link {
+        color: var(--pill-accent);
     }
 
     .bookmark-wrapper.unsynced {

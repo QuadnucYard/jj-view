@@ -81,7 +81,7 @@ graphTest('distinguishes graph bookmark sync states and tags', async ({ page, se
         .locator('.tag-wrapper .bookmark-pill')
         .filter({ has: page.getByText('release', { exact: true }) });
     const unsynced = 'Local and remote bookmarks unsynced';
-    const syncedStatus = 'Local and remote bookmarks synced';
+    const syncedIcon = synced.getByRole('img', { name: 'Local and remote bookmarks synced' });
     const setRevset = async (revset: string) => {
         writeGraphConfig(graphConfigPath, revset);
         await page.evaluate(async () => {
@@ -91,7 +91,7 @@ graphTest('distinguishes graph bookmark sync states and tags', async ({ page, se
 
     await expect(local.getByRole('img', { name: 'Local only' })).toHaveClass(/codicon-bookmark/);
     await expect(remoteOnly.getByRole('img', { name: 'Remote only' })).toHaveClass(/codicon-cloud/);
-    await expect(synced.getByRole('img', { name: syncedStatus })).toHaveClass(/codicon-link/);
+    await expect(syncedIcon).toHaveClass(/codicon-link/);
     await expect(draft.getByRole('img', { name: unsynced })).toHaveClass(/codicon-warning/);
     await expect(origin.getByRole('img', { name: unsynced })).toBeVisible();
     await expect(mirror.getByRole('img', { name: unsynced })).toBeVisible();
@@ -113,6 +113,9 @@ graphTest('distinguishes graph bookmark sync states and tags', async ({ page, se
                 );
                 expect(accents.every(Boolean)).toBe(true);
                 expect(new Set(accents).size).toBe(accents.length);
+                const syncedColor = await syncedIcon.evaluate((el) => getComputedStyle(el).color);
+                await expect(synced).toHaveCSS('border-top-color', syncedColor);
+                await expect(synced).not.toHaveCSS('color', syncedColor);
                 await graph.screenshot({ path: path.join(ARTIFACT_DIR, `graph-bookmark-sync-${theme}.png`) });
                 await capture();
             }
