@@ -12,12 +12,13 @@ import type { DragManager } from '../drag-manager.svelte';
 interface Props {
     bookmark: JjBookmark;
     dragManager: DragManager;
-    syncedRemotes?: readonly string[];
+    syncedRemotes: readonly string[];
+    unsyncedRemotes?: readonly string[];
     age?: PillAge;
     trunk?: TrunkPill;
 }
 
-let { bookmark, dragManager, syncedRemotes = [], age, trunk }: Props = $props();
+let { bookmark, dragManager, syncedRemotes, unsyncedRemotes, age, trunk }: Props = $props();
 
 const isDragging = $derived(
     !bookmark.remote &&
@@ -30,9 +31,10 @@ const isDragging = $derived(
     class="bookmark-drag-wrapper"
     class:draggable-bookmark={!bookmark.remote}
     class:is-dragging={isDragging}
-    use:dragManager.draggable={() => bookmark.remote ? null : { type: 'bookmark', name: bookmark.name, syncedRemotes, trunk }}
+    use:dragManager.draggable={() =>
+        bookmark.remote ? null : { type: 'bookmark', name: bookmark.name, syncedRemotes, unsyncedRemotes, trunk }}
 >
-    <BookmarkPill {bookmark} {syncedRemotes} {age} {trunk} />
+    <BookmarkPill {bookmark} {syncedRemotes} {unsyncedRemotes} {age} {trunk} />
 </span>
 
 <style>

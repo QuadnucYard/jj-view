@@ -9,6 +9,7 @@ import { BookmarkPill, IconButton, TagPill, WorkspacePill } from '../../common/c
 import { getPillAge } from '../../common/utils/pill-age';
 import { getRefBadges, getTrunkBadge } from '../../common/utils/ref-badges';
 import type { DragManager } from '../drag-manager.svelte';
+import { type BookmarkCounterparts, getGraphBookmarkBadges } from '../utils/bookmark-badges';
 import { formatCommitTooltip } from '../utils/commit-tooltip';
 import { computeCommitActions } from '../utils/commit-utils';
 import DraggableBookmark from './DraggableBookmark.svelte';
@@ -16,6 +17,7 @@ import DraggableTag from './DraggableTag.svelte';
 
 interface Props {
     commit: JjLogEntry;
+    bookmarkCounterparts?: ReadonlyMap<string, BookmarkCounterparts>;
     trunkBookmarks?: readonly JjBookmark[];
     now: number;
     workspacesByName?: ReadonlyMap<string, JjWorkspace>;
@@ -35,6 +37,7 @@ interface Props {
 
 let {
     commit,
+    bookmarkCounterparts,
     trunkBookmarks,
     now,
     workspacesByName,
@@ -194,9 +197,11 @@ const bookmarkDropName = $derived(
         ? activeBookmark.name
         : undefined,
 );
-const commitBookmarkBadges = $derived(getRefBadges(commit.bookmarks));
+const commitBookmarkBadges = $derived(getGraphBookmarkBadges(commit.bookmarks, bookmarkCounterparts));
 const bookmarkBadges = $derived(
-    bookmarkDropName ? getRefBadges([...(commit.bookmarks ?? []), { name: bookmarkDropName }]) : commitBookmarkBadges,
+    bookmarkDropName
+        ? getGraphBookmarkBadges([...(commit.bookmarks ?? []), { name: bookmarkDropName }], bookmarkCounterparts)
+        : commitBookmarkBadges,
 );
 const trunkBadge = $derived(trunkBookmarks ? getTrunkBadge(commitBookmarkBadges, trunkBookmarks) : undefined);
 </script>
@@ -207,12 +212,14 @@ const trunkBadge = $derived(trunkBookmarks ? getTrunkBadge(commitBookmarkBadges,
             <BookmarkPill
                 bookmark={badge.ref}
                 syncedRemotes={badge.syncedRemotes}
+                unsyncedRemotes={badge.unsyncedRemotes}
                 style="opacity: 0.7; background-color: transparent; border-style: dashed;"
             />
         {:else}
             <DraggableBookmark
                 bookmark={badge.ref}
                 syncedRemotes={badge.syncedRemotes}
+                unsyncedRemotes={badge.unsyncedRemotes}
                 trunk={trunkBadge?.ref === badge.ref ? trunkBadge.trunk : undefined}
                 age={pillAge}
                 {dragManager}

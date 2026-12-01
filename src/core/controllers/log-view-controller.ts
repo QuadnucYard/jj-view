@@ -31,7 +31,7 @@ import { JjContextKey } from '../jj-context-keys';
 import type { JjRepository } from '../jj-repository';
 import type { JjRepositoryManager } from '../jj-repository-manager';
 import type { JjService, RebaseOptions } from '../jj-service';
-import type { JjLogEntry, JjWorkspace } from '../jj-types';
+import type { JjBookmark, JjLogEntry, JjWorkspace } from '../jj-types';
 import { getTrunkBookmarkCandidates, type TrunkBookmark } from '../trunk-bookmark';
 import { Uri } from '../uri-utils';
 
@@ -58,6 +58,7 @@ export class LogViewController implements Disposable {
     private _pendingPreview?: ActionPayload;
 
     private _commits: readonly JjLogEntry[] = [];
+    private _repositoryBookmarks: JjBookmark[] | undefined;
     private _workspaces: JjWorkspace[] = [];
     private _trunkBookmark: TrunkBookmark | undefined;
     private _hasRepository: boolean;
@@ -193,6 +194,7 @@ export class LogViewController implements Disposable {
         const manager = this._options?.repositoryManager;
         return {
             commits: [...this._commits],
+            repositoryBookmarks: this._repositoryBookmarks,
             workspaces: this._workspaces,
             workspaceName: this._workspaces.find((workspace) =>
                 manager?.isSamePath(workspace.path, this._repo?.rootUri.fsPath),
@@ -235,6 +237,7 @@ export class LogViewController implements Disposable {
         this._bypassCodeForgeThrottle = false;
         this._selectedCommitIds = repo ? (this._repositorySelections.get(repo.rootUri.fsPath) ?? []) : [];
         this._commits = [];
+        this._repositoryBookmarks = undefined;
         this._trunkBookmark = undefined;
         this._loadingRepository = !!repo;
         this._highlightedCommitId = undefined;
@@ -369,6 +372,7 @@ export class LogViewController implements Disposable {
             }
             this._workspaces = [];
             this._trunkBookmark = undefined;
+            this._repositoryBookmarks = undefined;
             this._logger?.info?.('[LogViewController] No repository. Clearing commits.');
             this._hasRepository = false;
             this._errorMessage = undefined;
@@ -402,6 +406,7 @@ export class LogViewController implements Disposable {
                 }
                 this._workspaces = [];
                 this._trunkBookmark = undefined;
+                this._repositoryBookmarks = undefined;
                 this._logger?.info?.(`[LogViewController] ${targetRepoPath} is not valid. Clearing commits.`);
                 this._hasRepository = false;
                 this._errorMessage = undefined;
@@ -411,13 +416,14 @@ export class LogViewController implements Disposable {
 
             this._hasRepository = true;
             const start = performance.now();
-            const [log, workspaceList, trunkResult] = await Promise.allSettled([
+            const [log, workspaceList, trunkResult, bookmarkList] = await Promise.allSettled([
                 jj.getLog({
                     omitChanges: true,
                     includeNearestVisibleAncestors: true,
                 }),
                 (linkedWorkspace && owner ? owner.jj : jj).getWorkspaces({ includeStale: true }),
                 jj.getTrunkRevision(),
+                jj.getBookmarks({ allRemotes: true }),
             ]);
 
             if (this._isStaleRefresh(targetRepo, targetRepoVersion)) {
@@ -445,6 +451,12 @@ export class LogViewController implements Disposable {
                 throw toError(log.reason);
             }
             const commits = log.value;
+            this._repositoryBookmarks = bookmarkList.status === 'fulfilled' ? bookmarkList.value : undefined;
+            if (bookmarkList.status === 'rejected') {
+                this._logger?.warn(
+                    `[LogViewController] Failed to list bookmarks: ${getErrorMessage(bookmarkList.reason)}`,
+                );
+            }
             const trunk = trunkResult.status === 'fulfilled' ? trunkResult.value : undefined;
             if (trunkResult.status === 'rejected') {
                 this._logger?.warn(

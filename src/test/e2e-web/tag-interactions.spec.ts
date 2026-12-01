@@ -193,17 +193,17 @@ allRevisionsTest(
         await expect(sharedBookmark.locator('.codicon-link')).toBeVisible();
         await expect(sharedBookmark.locator('[title]')).toHaveAttribute(
             'title',
-            /^Local bookmark: release\nRemote bookmarks: release@origin\nTarget commit updated /,
+            /^Local bookmark: release\nRemote bookmarks: release@origin\nLocal and remote bookmarks synced\nTarget commit updated /,
         );
         await expect(draft.locator('.codicon-bookmark')).toBeVisible();
         await expect(draft.locator('[title]')).toHaveAttribute(
             'title',
-            /^Local bookmark: draft\nTarget commit updated /,
+            /^Local bookmark: draft\nLocal only\nTarget commit updated /,
         );
         await expect(remoteOnly.locator('.codicon-cloud')).toBeVisible();
         await expect(remoteOnly.locator('[title]')).toHaveAttribute(
             'title',
-            /^Remote bookmark: remote-work@origin\nTarget commit updated /,
+            /^Remote bookmark: remote-work@origin\nRemote only\nTarget commit updated /,
         );
         await expect(shared.locator('.tag-wrapper')).toHaveCount(1);
         await expect(shared.locator('.draggable-tag')).toHaveText('release');
@@ -258,20 +258,20 @@ allRevisionsTest(
                     { steps: 10 },
                 );
                 await expect(page.locator('.drag-preview-overlay .codicon-link')).toBeVisible();
-                await expect(releaseAtDestination.locator('.codicon-bookmark')).toBeVisible();
+                await expect(releaseAtDestination.locator('.codicon-warning')).toBeVisible();
                 await expect(releaseAtDestination.locator('[title]')).toHaveCSS('border-top-style', 'dashed');
                 await expect(releaseAtDestination.locator('[title]')).toHaveCSS('background-image', 'none');
                 await page.mouse.up();
                 await expect(releaseAtDestination.locator('[title]')).toHaveAttribute(
                     'title',
-                    /^Local bookmark: release\nTarget commit updated /,
+                    /^Local bookmark: release\nUnsynced remote bookmarks: release@origin\nLocal and remote bookmarks unsynced\nTarget commit updated /,
                 );
                 await expect.poll(() => testRepo.getChangeId(releaseBookmark)).toBe(destinationId);
                 const remoteBookmark = sharedBookmark.filter({ hasText: 'release@origin' });
-                await expect(remoteBookmark.locator('.codicon-cloud')).toBeVisible();
+                await expect(remoteBookmark.locator('.codicon-warning')).toBeVisible();
                 await expect(remoteBookmark.locator('[title]')).toHaveAttribute(
                     'title',
-                    /^Remote bookmark: release@origin\nTarget commit updated /,
+                    /^Remote bookmark: release@origin\nLocal bookmark: release\nLocal and remote bookmarks unsynced\nTarget commit updated /,
                 );
                 await expect(shared.locator('.draggable-bookmark')).toHaveCount(0);
                 const remoteBounds = await remoteBookmark.boundingBox();
@@ -296,8 +296,8 @@ allRevisionsTest(
                     await window.__JJ_VIEW_ENV__?.config.update?.('appearance.theme', 'pierre-light');
                 });
                 await expect(page.locator('html')).toHaveAttribute('data-theme', 'pierre-light');
-                await expect(remoteBookmark.locator('.codicon-cloud')).toBeVisible();
-                await expect(releaseAtDestination.locator('.codicon-bookmark')).toBeVisible();
+                await expect(remoteBookmark.locator('.codicon-warning')).toBeVisible();
+                await expect(releaseAtDestination.locator('.codicon-warning')).toBeVisible();
 
                 await releaseAtDestination.hover();
                 await page.mouse.down();

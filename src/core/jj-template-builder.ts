@@ -133,8 +133,9 @@ export const LOG_ENTRY_SCHEMA: Record<string, JjTemplateField> = {
         // The reserved `git` remote mirrors refs in the local Git repository.
         expr: ['local_bookmarks', 'remote_bookmarks.filter(|item| item.remote() != "git")'],
         itemSchema: {
-            name: { type: 'string', expr: 'item.name()' },
-            remote: { type: 'nullable', expr: 'item.remote()', valueExpr: 'item.remote()' },
+            name: { type: 'json', expr: 'item.name()' },
+            remote: { type: 'json', expr: 'item.remote()' },
+            conflict: { type: 'optionalField', where: 'item.conflict()', valueExpr: 'true' },
         },
     },
     tags: {
@@ -175,8 +176,8 @@ export const LOG_ENTRY_SCHEMA: Record<string, JjTemplateField> = {
 
 // Schema for JjBookmark
 export const BOOKMARK_SCHEMA: Record<string, JjTemplateField> = {
-    name: { type: 'string', expr: 'name' },
-    remote: { type: 'nullable', expr: 'remote', valueExpr: 'remote' },
+    name: { type: 'json', expr: 'name' },
+    remote: { type: 'json', expr: 'remote' },
 };
 
 export const TAG_SCHEMA: Record<string, JjTemplateField> = {

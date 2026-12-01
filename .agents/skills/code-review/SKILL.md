@@ -138,6 +138,7 @@ categories:
 
 ### 3. Component Lifecycle, Shadow DOM & Virtualized Rendering
 
+-   **Distinguish Missing Data From Absence**: When filtered rows omit possible counterparts, use complete repository data to assert exclusivity or synchronization. If that lookup fails, keep the relationship unspecified unless the visible data proves it.
 -   **Route Graph Actions Through the Active Checkout**: Resolve the checkout and selected revisions from the graph. Share selection with SCM only when both views use the same checkout, and avoid creating an SCM model when executing graph actions.
 -   **Shadow DOM Root Resolution**: Web Components like `@pierre/diffs`'s
     `<diffs-container>` render internal rows and separators inside

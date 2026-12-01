@@ -11,6 +11,7 @@ export const JjBookmarkSchema = z.object({
     name: z.string(),
     /** The optional name of the remote tracking branch or null. */
     remote: z.string().nullable().optional(),
+    conflict: z.boolean().optional(),
 });
 export type JjBookmark = z.infer<typeof JjBookmarkSchema>;
 

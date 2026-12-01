@@ -5,7 +5,7 @@
 <script lang="ts">
 import { onMount } from 'svelte';
 import type { ActionPayload, CommitAction } from '../../../host/ipc/log-view-schemas';
-import type { JjLogEntry, JjWorkspace } from '../../../jj-types';
+import type { JjBookmark, JjLogEntry, JjWorkspace } from '../../../jj-types';
 import type { TrunkBookmark } from '../../../trunk-bookmark';
 import type { DragManager } from '../drag-manager.svelte';
 import { computeGraphLayout } from '../graph-compute';
@@ -19,6 +19,7 @@ import {
     ROW_HEIGHT_NORMAL,
 } from '../layout-constants';
 import { computeCompactRowMaxX, computeGap, computeGraphAreaWidth, computeMaxShortestIdLength } from '../layout-utils';
+import { indexBookmarkCounterparts } from '../utils/bookmark-badges';
 import { computeDescendantCounts } from '../utils/graph-descendants';
 import { hasImmutableSelection } from '../utils/selection-utils';
 import CommitNode from './CommitNode.svelte';
@@ -26,6 +27,7 @@ import GraphRail from './GraphRail.svelte';
 
 interface Props {
     commits: JjLogEntry[];
+    repositoryBookmarks?: readonly JjBookmark[];
     workspaces?: JjWorkspace[];
     trunkBookmark?: TrunkBookmark;
     onAction: (action: string, payload: ActionPayload) => void;
@@ -41,6 +43,7 @@ interface Props {
 
 let {
     commits,
+    repositoryBookmarks,
     workspaces = [],
     trunkBookmark,
     onAction,
@@ -75,6 +78,9 @@ $effect(() => {
 const GAP = $derived(computeGap(fontSize));
 const layout = $derived(computeGraphLayout(commits, theme));
 const workspacesByName = $derived(new Map(workspaces.map((workspace) => [workspace.name, workspace])));
+const bookmarkCounterparts = $derived(
+    repositoryBookmarks === undefined ? undefined : indexBookmarkCounterparts(repositoryBookmarks),
+);
 const displayRows = $derived(layout.rows || commits);
 const descendantCounts = $derived(computeDescendantCounts(commits));
 
@@ -166,6 +172,7 @@ const graphAreaWidth = $derived(computeGraphAreaWidth(layout.width, LANE_WIDTH, 
                 >
                     <CommitNode
                         commit={row}
+                        {bookmarkCounterparts}
                         trunkBookmarks={trunkBookmark?.commitId === row.commit_id ? trunkBookmark.bookmarks : undefined}
                         {now}
                         {workspacesByName}

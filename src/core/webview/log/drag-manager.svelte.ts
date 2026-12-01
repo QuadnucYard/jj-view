@@ -8,7 +8,13 @@ import { type DragActionModifier, type PressedKeysState, resolveActiveModifier }
 
 export type DragItem =
     | { type: 'tag'; name: string }
-    | { type: 'bookmark'; name: string; syncedRemotes: readonly string[]; trunk?: TrunkPill }
+    | {
+          type: 'bookmark';
+          name: string;
+          syncedRemotes: readonly string[];
+          unsyncedRemotes?: readonly string[];
+          trunk?: TrunkPill;
+      }
     | (CommitDragData & { type: 'commit' });
 
 export interface DropTarget {

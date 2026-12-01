@@ -33,6 +33,8 @@ let { initialState }: Props = $props();
 // svelte-ignore state_referenced_locally
 let commits = $state<JjLogEntry[]>(initialState?.commits ?? []);
 // svelte-ignore state_referenced_locally
+let repositoryBookmarks = $state(initialState?.repositoryBookmarks);
+// svelte-ignore state_referenced_locally
 let workspaces = $state<JjWorkspace[]>(initialState?.workspaces ?? []);
 // svelte-ignore state_referenced_locally
 let workspaceName = $state(initialState?.workspaceName);
@@ -182,6 +184,7 @@ useRpcReceiver<LogViewHostToWebviewMessage>(LogViewHostToWebviewMessageSchema, {
     },
     update: ({
         commits: newCommits,
+        repositoryBookmarks: newRepositoryBookmarks,
         workspaces: newWorkspaces,
         workspaceName: newWorkspaceName,
         trunkBookmark: newTrunkBookmark,
@@ -208,6 +211,7 @@ useRpcReceiver<LogViewHostToWebviewMessage>(LogViewHostToWebviewMessageSchema, {
             selectedCommitIds = new Set(selection);
         }
         commits = newCommits;
+        repositoryBookmarks = newRepositoryBookmarks;
         workspaces = newWorkspaces ?? [];
         workspaceName = newWorkspaceName;
         trunkBookmark = newTrunkBookmark;
@@ -444,6 +448,7 @@ function handleGraphAction(action: string, payload: ActionPayload) {
         >
             <CommitGraph
                 {commits}
+                {repositoryBookmarks}
                 {workspaces}
                 {trunkBookmark}
                 onAction={handleGraphAction}
@@ -473,6 +478,7 @@ function handleGraphAction(action: string, payload: ActionPayload) {
                         <BookmarkPill
                             bookmark={{ name: dragManager.activeDragItem.name }}
                             syncedRemotes={dragManager.activeDragItem.syncedRemotes}
+                            unsyncedRemotes={dragManager.activeDragItem.unsyncedRemotes}
                             trunk={dragManager.activeDragItem.trunk}
                         />
                     </div>

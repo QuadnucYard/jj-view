@@ -157,6 +157,7 @@ export type LogViewToHostMessage = z.infer<typeof LogViewToHostMessageSchema>;
 
 export const LogViewPayloadSchema = z.object({
     commits: z.array(JjLogEntrySchema),
+    repositoryBookmarks: z.array(JjBookmarkSchema).optional(),
     trunkBookmark: z.object({ commitId: z.string(), bookmarks: z.array(JjBookmarkSchema) }).optional(),
     workspaces: z.array(JjWorkspaceSchema).optional(),
     workspaceName: z.string().optional(),

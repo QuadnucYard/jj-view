@@ -12,14 +12,28 @@ interface Props {
     bookmark: JjBookmark;
     style?: string;
     syncedRemotes?: readonly string[];
+    unsyncedRemotes?: readonly string[];
     age?: PillAge;
     trunk?: TrunkPill;
 }
 
-let { bookmark, style = '', syncedRemotes = [], age, trunk }: Props = $props();
+let { bookmark, style = '', syncedRemotes = [], unsyncedRemotes, age, trunk }: Props = $props();
 
 const isRemote = $derived(!!bookmark.remote);
 const isShared = $derived(!isRemote && syncedRemotes.length > 0);
+const isUnsynced = $derived(!!unsyncedRemotes?.length);
+const syncStatus = $derived.by(() => {
+    if (unsyncedRemotes === undefined) {
+        return undefined;
+    }
+    if (isUnsynced) {
+        return 'Local and remote bookmarks unsynced';
+    }
+    if (isShared) {
+        return 'Local and remote bookmarks synced';
+    }
+    return isRemote ? 'Remote only' : 'Local only';
+});
 const displayName = $derived(isRemote ? `${bookmark.name}@${bookmark.remote}` : bookmark.name);
 const displayedTrunkRemote = $derived(
     trunk?.remote ?? (trunk && syncedRemotes.length === 1 ? syncedRemotes[0] : undefined),
@@ -31,17 +45,28 @@ const label = $derived.by(() => {
     const remoteLabel = displayedTrunkRemote ?? `{${[...syncedRemotes].sort().join(',')}}`;
     return `${bookmark.name}@${remoteLabel}`;
 });
-const icon = $derived(trunk ? 'git-branch' : isRemote ? 'cloud' : isShared ? 'link' : 'bookmark');
+const icon = $derived(isUnsynced ? 'warning' : isRemote ? 'cloud' : isShared ? 'link' : 'bookmark');
 const bookmarkTitle = $derived.by(() => {
     if (isRemote) {
-        return `Remote bookmark: ${displayName}`;
+        return [
+            `Remote bookmark: ${displayName}`,
+            isUnsynced ? `Local bookmark: ${bookmark.name}` : undefined,
+            syncStatus,
+        ]
+            .filter(Boolean)
+            .join('\n');
     }
-    const localTitle = `Local bookmark: ${displayName}`;
-    if (!isShared) {
-        return localTitle;
-    }
-    const remoteNames = syncedRemotes.map((remote) => `${bookmark.name}@${remote}`).join(', ');
-    return `${localTitle}\nRemote bookmarks: ${remoteNames}`;
+    const matching = syncedRemotes.filter((remote) => !unsyncedRemotes?.includes(remote));
+    const remoteNames = matching.map((remote) => `${bookmark.name}@${remote}`).join(', ');
+    const unsyncedNames = unsyncedRemotes?.map((remote) => `${bookmark.name}@${remote}`).join(', ');
+    return [
+        `Local bookmark: ${displayName}`,
+        remoteNames ? `Remote bookmarks: ${remoteNames}` : undefined,
+        unsyncedNames ? `Unsynced remote bookmarks: ${unsyncedNames}` : undefined,
+        syncStatus,
+    ]
+        .filter(Boolean)
+        .join('\n');
 });
 
 let vscodeContext = $derived(
@@ -59,6 +84,9 @@ let vscodeContext = $derived(
     class="bookmark-wrapper"
     class:remote={isRemote}
     class:shared={isShared}
+    class:local-only={syncStatus === 'Local only'}
+    class:synced={isShared && !isUnsynced && unsyncedRemotes !== undefined}
+    class:unsynced={isUnsynced}
 >
     <BasePill
         copyName={displayedTrunkRemote ? label : displayName}
@@ -66,10 +94,13 @@ let vscodeContext = $derived(
         {age}
         style="background-color: color-mix(in srgb, var(--pill-accent) 15%, transparent); color: var(--vscode-foreground); border-color: color-mix(in srgb, var(--pill-accent) 65%, transparent); {style}"
     >
+        {#if trunk}
+            <span role="img" aria-label="Trunk bookmark" class="codicon codicon-git-branch"></span>
+        {/if}
         <span
-            role={trunk ? 'img' : undefined}
-            aria-label={trunk ? 'Trunk bookmark' : undefined}
-            aria-hidden={!trunk}
+            role={syncStatus ? 'img' : undefined}
+            aria-label={syncStatus}
+            aria-hidden={!syncStatus}
             class="codicon codicon-{icon}"
         ></span>
         <span class="pill-label">{label}</span>
@@ -91,6 +122,18 @@ let vscodeContext = $derived(
 
     .bookmark-wrapper.shared {
         --pill-accent: var(--vscode-charts-green, var(--vscode-foreground));
+    }
+
+    .bookmark-wrapper.local-only {
+        --pill-accent: var(--vscode-descriptionForeground, var(--vscode-foreground));
+    }
+
+    .bookmark-wrapper.synced {
+        --pill-accent: var(--vscode-charts-blue, var(--vscode-foreground));
+    }
+
+    .bookmark-wrapper.unsynced {
+        --pill-accent: var(--vscode-charts-orange, var(--vscode-editorWarning-foreground, var(--vscode-foreground)));
     }
 </style>
 
