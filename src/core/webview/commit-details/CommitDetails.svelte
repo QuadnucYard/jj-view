@@ -1627,7 +1627,7 @@ function handleWindowKeydown(e: KeyboardEvent): void {
     .files-section {
         display: flex;
         flex-direction: column;
-        gap: 8px;
+        gap: 4px;
     }
 
     .diff-summary-badges {
@@ -1660,6 +1660,12 @@ function handleWindowKeydown(e: KeyboardEvent): void {
         background: color-mix(in srgb, var(--vscode-gitDecoration-deletedResourceForeground, #f14c4c) 14%, transparent);
     }
 
+    .stat-added, .stat-deleted {
+        line-height: 1.25em;
+        border-radius: 0.5em;
+        padding: 0 0.25em;
+    }
+
     .files-list {
         flex: 1;
         min-height: 0;
@@ -1670,7 +1676,8 @@ function handleWindowKeydown(e: KeyboardEvent): void {
     .files-items {
         display: flex;
         flex-direction: column;
-        gap: 2px;
+        background-color: var(--vscode-keybindingTable-rowsBackground, var(--vscode-tree-tableOddRowsBackground, rgba(128, 128, 128, 0.04)));
+        padding: 0.25em 0;
     }
 
     .file-row,
@@ -1679,7 +1686,7 @@ function handleWindowKeydown(e: KeyboardEvent): void {
         align-items: center;
         gap: 8px;
         width: 100%;
-        padding: 5px 8px;
+        padding: 0px 4px;
         border-radius: 4px;
         border: none;
         background: transparent;
@@ -1689,10 +1696,7 @@ function handleWindowKeydown(e: KeyboardEvent): void {
         cursor: pointer;
         transition: background-color 0.12s;
         box-sizing: border-box;
-    }
-
-    .file-row:nth-child(even) {
-        background-color: var(--vscode-keybindingTable-rowsBackground, var(--vscode-tree-tableOddRowsBackground, rgba(128, 128, 128, 0.04)));
+        line-height: 1.75em;
     }
 
     .file-row:hover,
