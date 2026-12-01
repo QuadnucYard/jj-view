@@ -55,6 +55,11 @@ useRpcReceiver<CommitDetailsHostToWebviewMessage>(CommitDetailsHostToWebviewMess
     update: (payload) => {
         detailsCommit = payload;
     },
+    changedFilesPresentation: (changedFilesPresentation) => {
+        if (detailsCommit) {
+            detailsCommit = { ...detailsCommit, changedFilesPresentation };
+        }
+    },
     saveComplete: ({ description }) => {
         if (detailsCommit) {
             detailsCommit = { ...detailsCommit, description };
@@ -83,6 +88,13 @@ $effect(() => {
         description={detailsCommit.description || ''}
         unsavedDraft={detailsCommit.unsavedDraft}
         files={detailsCommit.files || []}
+        changedFilesPresentation={detailsCommit.changedFilesPresentation}
+        onSetChangedFilesViewMode={(mode) => {
+            void sender.setChangedFilesViewMode({ mode });
+        }}
+        onSetChangedFilesFolderCollapsed={(paths, collapsed) => {
+            void sender.setChangedFilesFolderCollapsed({ paths, collapsed });
+        }}
         isLoadingFiles={detailsCommit.isLoadingFiles ?? false}
         isImmutable={detailsCommit.isImmutable || false}
         isEmpty={detailsCommit.isEmpty}

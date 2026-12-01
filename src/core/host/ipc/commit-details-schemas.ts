@@ -5,6 +5,15 @@
 import { z } from 'zod';
 import { CodeForgeChangeInfoSchema, JjBookmarkSchema, JjStatusEntrySchema, JjTagSchema } from '../../jj-schemas';
 
+const ChangedFilesViewModeSchema = z.enum(['list', 'tree']);
+export type ChangedFilesViewMode = z.infer<typeof ChangedFilesViewModeSchema>;
+
+const ChangedFilesPresentationSchema = z.object({
+    mode: ChangedFilesViewModeSchema,
+    collapsedPaths: z.array(z.string()),
+});
+export type ChangedFilesPresentation = z.infer<typeof ChangedFilesPresentationSchema>;
+
 const RemoteFileActionPayloadSchema = z.object({
     changeId: z.string(),
     path: z.string(),
@@ -14,6 +23,14 @@ const RemoteFileActionPayloadSchema = z.object({
 export const CommitDetailsToHostMessageSchema = z.discriminatedUnion('type', [
     z.object({ type: z.literal('webviewLoaded') }),
     z.object({ type: z.literal('refresh') }),
+    z.object({
+        type: z.literal('setChangedFilesViewMode'),
+        payload: z.object({ mode: ChangedFilesViewModeSchema }),
+    }),
+    z.object({
+        type: z.literal('setChangedFilesFolderCollapsed'),
+        payload: z.object({ paths: z.array(z.string().min(1)).min(1), collapsed: z.boolean() }),
+    }),
     z.object({
         type: z.literal('descriptionChanged'),
         payload: z.object({
@@ -82,6 +99,7 @@ export const CommitDetailsPayloadSchema = z.object({
      */
     unsavedDraft: z.string().optional(),
     files: z.array(JjStatusEntrySchema).optional(),
+    changedFilesPresentation: ChangedFilesPresentationSchema.optional(),
     isImmutable: z.boolean().optional(),
     isEmpty: z.boolean().optional(),
     isConflict: z.boolean().optional(),
@@ -115,6 +133,7 @@ export const CommitDetailsPayloadSchema = z.object({
 export type CommitDetailsPayload = z.infer<typeof CommitDetailsPayloadSchema>;
 
 export const CommitDetailsHostToWebviewMessageSchema = z.discriminatedUnion('type', [
+    z.object({ type: z.literal('changedFilesPresentation'), payload: ChangedFilesPresentationSchema }),
     z.object({
         type: z.literal('update'),
         payload: CommitDetailsPayloadSchema,

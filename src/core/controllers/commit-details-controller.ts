@@ -10,6 +10,8 @@ import { computeUnuploadedComparison } from '../commands/compare-with-uploaded';
 import { type Disposable, type Event, EventEmitter } from '../host/events';
 import type { HostEnvironment } from '../host/host-environment';
 import {
+    type ChangedFilesPresentation,
+    type ChangedFilesViewMode,
     type CommitDetailsHostToWebviewMessage,
     type CommitDetailsPayload,
     type CommitDetailsToHostMessage,
@@ -47,6 +49,8 @@ export class CommitDetailsController implements Disposable {
 
     private _logEntry?: JjLogEntry;
     private _changes?: readonly JjStatusEntry[];
+    private _changedFilesViewMode: ChangedFilesViewMode = 'list';
+    private readonly _collapsedChangedFileFolders = new Set<string>();
     private readonly _pendingLineCounts = new Map<string, Promise<void>>();
     private _loadId = 0;
     private _draftDescription?: string;
@@ -187,6 +191,7 @@ export class CommitDetailsController implements Disposable {
             description: (this._persistedDescription ?? this._logEntry.description ?? '').trim(),
             unsavedDraft: this.hasUnsavedDraft ? this._draftDescription : undefined,
             files: this._changes ? [...this._changes] : [],
+            changedFilesPresentation: this._getChangedFilesPresentation(),
             isImmutable: this._logEntry.is_immutable,
             author: this._logEntry.author,
             committer: this._logEntry.committer,
@@ -438,6 +443,13 @@ export class CommitDetailsController implements Disposable {
     private _setLogEntry(log: JjLogEntry): void {
         if (this._logEntry?.commit_id !== log.commit_id || this._changes === undefined) {
             this._changes = log.changes;
+            if (this._changes && this._collapsedChangedFileFolders.size > 0) {
+                for (const path of this._collapsedChangedFileFolders) {
+                    if (!this._changes.some((file) => file.path.startsWith(`${path}/`))) {
+                        this._collapsedChangedFileFolders.delete(path);
+                    }
+                }
+            }
         }
         this._logEntry = log;
         const wasDirty = this._draftDescription !== undefined && this._draftDescription !== this._persistedDescription;
@@ -689,11 +701,29 @@ export class CommitDetailsController implements Disposable {
         }
     }
 
+    private _getChangedFilesPresentation(): ChangedFilesPresentation {
+        return { mode: this._changedFilesViewMode, collapsedPaths: [...this._collapsedChangedFileFolders] };
+    }
+
     private _createRpcReceiver(): WebviewRpcReceiver<CommitDetailsToHostMessage, CommitDetailsHostToWebviewMessage> {
         return createWebviewRpcReceiver<CommitDetailsToHostMessage, CommitDetailsHostToWebviewMessage>(
             CommitDetailsToHostMessageSchema,
             {
                 refresh: () => this.refresh(),
+                setChangedFilesViewMode: ({ mode }) => {
+                    this._changedFilesViewMode = mode;
+                    this._receiver.sender.changedFilesPresentation(this._getChangedFilesPresentation());
+                },
+                setChangedFilesFolderCollapsed: ({ paths, collapsed }) => {
+                    if (collapsed) {
+                        this._collapsedChangedFileFolders.add(paths[paths.length - 1]);
+                    } else {
+                        for (const path of paths) {
+                            this._collapsedChangedFileFolders.delete(path);
+                        }
+                    }
+                    this._receiver.sender.changedFilesPresentation(this._getChangedFilesPresentation());
+                },
                 descriptionChanged: async (payload) => {
                     const newText = payload.description;
                     const newSelection = {

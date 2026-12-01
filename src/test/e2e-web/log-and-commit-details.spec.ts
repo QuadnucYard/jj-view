@@ -7,6 +7,98 @@ import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import { ARTIFACT_DIR, expect, recordGifFlow, test, waitForScmReady } from './standalone-fixture';
 
+test('switches to compact changed-file folders and splits only visible selections', async ({
+    page,
+    server,
+    testRepo,
+}) => {
+    testRepo.writeFile('old/original.txt', 'rename fixture\n');
+    testRepo.describe('Tree parent');
+    testRepo.new();
+    testRepo.moveFile('old/original.txt', 'src/core/ui/renamed.txt');
+    testRepo.writeFile('src/core/ui/widget.ts', 'export const widget = 1;\n');
+    testRepo.writeFile('docs/one/a.txt', 'a\n');
+    testRepo.writeFile('docs/two/b.txt', 'b\n');
+    testRepo.writeFile('README.md', 'root\n');
+    testRepo.describe('Compact changed files');
+    const changeId = testRepo.getChangeId('@');
+
+    const pageErrors: string[] = [];
+    page.on('pageerror', (error) => pageErrors.push(error.message));
+    await page.goto(server.serverUrl);
+    await waitForScmReady(page);
+    await page.getByTestId('log-content').locator('.commit-desc', { hasText: 'Compact changed files' }).click();
+    const details = page.getByTestId('commit-details-view');
+    const treeToggle = details.getByRole('button', { name: 'View as Tree' });
+    const listToggle = details.getByRole('button', { name: 'View as List' });
+    const folder = details.getByRole('button', { name: 'src/core/ui', exact: true });
+    const renamed = details.locator('[data-file-path="src/core/ui/renamed.txt"]');
+    const widget = details.locator('[data-file-path="src/core/ui/widget.ts"]');
+    const root = details.locator('[data-file-path="README.md"]');
+    await expect(details.getByRole('heading', { name: 'Changed Files (5)' })).toBeVisible();
+    await expect(renamed).toHaveText(/old\/original\.txt → src\/core\/ui\/renamed\.txt/);
+
+    await recordGifFlow(
+        page,
+        async (capture) => {
+            await capture();
+            await treeToggle.click();
+            await expect(folder).toHaveAttribute('aria-expanded', 'true');
+            await expect(renamed).toHaveText(/old\/original\.txt → renamed\.txt/);
+            await expect(details.getByRole('button', { name: 'docs', exact: true })).toBeVisible();
+            await expect(details.getByRole('button', { name: 'one', exact: true })).toBeVisible();
+            await expect(details.getByRole('button', { name: 'two', exact: true })).toBeVisible();
+            await expect(details.getByRole('button', { name: 'src', exact: true })).toHaveCount(0);
+            await details.screenshot({ path: path.join(ARTIFACT_DIR, 'changed-files-tree-dark.png') });
+            await capture();
+
+            await page.evaluate(async () => {
+                await window.__JJ_VIEW_ENV__?.config.update?.('appearance.theme', 'pierre-light');
+            });
+            await expect(page.locator('html')).toHaveAttribute('data-theme', 'pierre-light');
+            await details.screenshot({ path: path.join(ARTIFACT_DIR, 'changed-files-tree-light.png') });
+
+            await widget.click({ modifiers: ['ControlOrMeta'] });
+            await root.click({ modifiers: ['Shift'] });
+            await expect(widget).toHaveAttribute('data-selected', 'true');
+            await expect(root).toHaveAttribute('data-selected', 'true');
+            await folder.press('Enter');
+            await expect(folder).toHaveAttribute('aria-expanded', 'false');
+            await expect(widget).toHaveCount(0);
+            await expect(root).toHaveAttribute('data-selected', 'true');
+            await capture();
+            await listToggle.click();
+            await expect(widget).toHaveAttribute('data-selected', 'false');
+            await capture();
+        },
+        { outputPath: path.join(ARTIFACT_DIR, 'changed-files-tree-toggle.gif') },
+    );
+
+    await treeToggle.click();
+    await expect(folder).toHaveAttribute('aria-expanded', 'false');
+    const detailsTab = page.getByRole('tab').filter({ has: page.locator('.codicon-git-commit') });
+    await root.click();
+    await expect(page.getByTestId('pierre-diff-viewer')).toBeVisible();
+    await detailsTab.click();
+    await expect(folder).toHaveAttribute('aria-expanded', 'false');
+
+    await folder.press('Space');
+    await expect(widget).toBeVisible();
+    await widget.click({ modifiers: ['ControlOrMeta'] });
+    await root.click({ modifiers: ['Shift'] });
+    await folder.click();
+    await expect(widget).toHaveCount(0);
+    await root.click({ button: 'right' });
+    await details.getByTestId('details-split-before').click();
+    await expect
+        .poll(() => testRepo.getLog(changeId, 'diff.files().map(|f| f.path()).join("\n")'))
+        .not.toContain('README.md');
+    await expect
+        .poll(() => testRepo.getLog(changeId, 'diff.files().map(|f| f.path()).join("\n")'))
+        .toContain('src/core/ui/widget.ts');
+    expect(pageErrors).toEqual([]);
+});
+
 test('keeps an omitted-history marker clear of the next graph node', async ({ page, server, testRepo }) => {
     testRepo.new(['root()'], 'Lower tree');
     const lowerCommit = testRepo.getCommitId('@');

@@ -7,6 +7,8 @@ import { tick, untrack } from 'svelte';
 import { writeClipboardText } from '../../../utils/clipboard';
 import { formatCommitDescription } from '../../../utils/format-utils';
 import {
+    type ChangedFilesPresentation,
+    type ChangedFilesViewMode,
     type CommitDetailsHostToWebviewMessage,
     CommitDetailsHostToWebviewMessageSchema,
 } from '../../host/ipc/commit-details-schemas';
@@ -15,6 +17,13 @@ import type { JjBookmark, JjStatusEntry, JjTag } from '../../jj-types';
 import { BasePill, BookmarkPill, PersonInfo, TagPill } from '../common/components';
 import { getRefBadges } from '../common/utils/ref-badges';
 import { useRpcReceiver } from '../transport/bridge.svelte';
+import {
+    buildChangedFilesTree,
+    type ChangedFileNode,
+    fileBasename,
+    isDirectoryCollapsed,
+    visibleTreeFiles,
+} from './changed-files-tree';
 
 interface Props {
     changeId: string;
@@ -26,6 +35,9 @@ interface Props {
     /** In-progress edit held by the host; seeds the editor on mount. */
     unsavedDraft?: string;
     files: JjStatusEntry[];
+    changedFilesPresentation?: ChangedFilesPresentation;
+    onSetChangedFilesViewMode?: (mode: ChangedFilesViewMode) => void;
+    onSetChangedFilesFolderCollapsed?: (paths: string[], collapsed: boolean) => void;
     isLoadingFiles?: boolean;
     isImmutable: boolean;
     isEmpty?: boolean;
@@ -63,6 +75,9 @@ let {
     description,
     unsavedDraft,
     files,
+    changedFilesPresentation,
+    onSetChangedFilesViewMode,
+    onSetChangedFilesFolderCollapsed,
     isLoadingFiles = false,
     isImmutable,
     isEmpty = false,
@@ -116,12 +131,18 @@ let containerRef = $state<HTMLDivElement | null>(null);
 let menuEl = $state<HTMLDivElement | null>(null);
 
 let selectedPaths = $state<Set<string>>(new Set());
-let lastClickedIndex = $state<number | null>(null);
-let contextMenu = $state<{ x: number; y: number; file: JjStatusEntry } | null>(null);
+let selectionAnchor = $state<string | null>(null);
+let contextMenu = $state<{ x: number; y: number; file: JjStatusEntry; treeMode: boolean } | null>(null);
 let menuPosX = $state(0);
 let menuPosY = $state(0);
 let prevSelectionChangeId = $state(untrack(() => changeId));
 let menuOpenerEl: HTMLElement | null = null;
+
+const treeMode = $derived(changedFilesPresentation?.mode === 'tree');
+const viewToggleLabel = $derived(treeMode ? 'View as List' : 'View as Tree');
+const collapsedFolders = $derived(new Set(changedFilesPresentation?.collapsedPaths));
+const fileTree = $derived(treeMode ? buildChangedFilesTree(files) : []);
+const visibleFiles = $derived(treeMode ? visibleTreeFiles(fileTree, collapsedFolders) : files);
 
 let containerHeight = $state(0);
 let topSectionHeight = $state(0);
@@ -202,6 +223,15 @@ function copyToClipboard(text: string, id: 'change' | 'commit') {
 }
 
 function getFileLabel({ path, oldPath, status }: JjStatusEntry): { dir: string; name: string; title: string } {
+    if (treeMode) {
+        const name = fileBasename(path);
+        if (status !== 'renamed' || !oldPath || oldPath === path) {
+            return { dir: '', name, title: path };
+        }
+        const oldName = fileBasename(oldPath);
+        const source = oldPath.slice(0, -oldName.length) === path.slice(0, -name.length) ? oldName : oldPath;
+        return { dir: '', name: `${source} → ${name}`, title: `${oldPath} → ${path}` };
+    }
     if (status !== 'renamed' || !oldPath || oldPath === path) {
         const nameStart = path.lastIndexOf('/') + 1;
         return { dir: path.slice(0, nameStart), name: path.slice(nameStart), title: path };
@@ -485,14 +515,15 @@ function closeContextMenu(restoreFocus = false): void {
 
 $effect(() => {
     const currentChangeId = changeId;
-    const currentFiles = files;
+    const currentFiles = visibleFiles;
+    const usingTree = treeMode;
     untrack(() => {
         if (prevSelectionChangeId !== currentChangeId) {
             prevSelectionChangeId = currentChangeId;
             if (selectedPaths.size > 0) {
                 selectedPaths = new Set();
             }
-            lastClickedIndex = null;
+            selectionAnchor = null;
             closeContextMenu();
             return;
         }
@@ -503,16 +534,12 @@ $effect(() => {
                 selectedPaths = new Set(filtered);
             }
         }
-        if (lastClickedIndex !== null) {
-            if (selectedPaths.size === 0 || currentFiles.length === 0) {
-                lastClickedIndex = null;
-            } else if (lastClickedIndex >= currentFiles.length) {
-                lastClickedIndex = currentFiles.length - 1;
-            }
+        if (selectionAnchor !== null && !currentFiles.some((file) => file.path === selectionAnchor)) {
+            selectionAnchor = null;
         }
         if (contextMenu) {
             const updatedFile = currentFiles.find((f) => f.path === contextMenu?.file.path);
-            if (!updatedFile) {
+            if (!updatedFile || contextMenu.treeMode !== usingTree) {
                 closeContextMenu();
             } else if (updatedFile.status !== contextMenu.file.status) {
                 contextMenu = { ...contextMenu, file: updatedFile };
@@ -560,23 +587,25 @@ $effect(() => {
     };
 });
 
-function handleFileClick(e: MouseEvent, file: JjStatusEntry, idx: number): void {
+function handleFileClick(e: MouseEvent, file: JjStatusEntry): void {
     const hasToggleModifier = e.ctrlKey || e.metaKey;
     if (e.shiftKey) {
         e.preventDefault();
-        const anchor = lastClickedIndex ?? idx;
+        const idx = visibleFiles.findIndex((entry) => entry.path === file.path);
+        const anchorIndex = visibleFiles.findIndex((entry) => entry.path === selectionAnchor);
+        const anchor = anchorIndex < 0 ? idx : anchorIndex;
         const start = Math.min(anchor, idx);
         const end = Math.max(anchor, idx);
         const next = hasToggleModifier ? new Set(selectedPaths) : new Set<string>();
         for (let i = start; i <= end; i++) {
-            const entry = files[i];
+            const entry = visibleFiles[i];
             if (entry) {
                 next.add(entry.path);
             }
         }
         selectedPaths = next;
-        if (lastClickedIndex === null) {
-            lastClickedIndex = idx;
+        if (anchorIndex < 0) {
+            selectionAnchor = file.path;
         }
         return;
     }
@@ -590,26 +619,26 @@ function handleFileClick(e: MouseEvent, file: JjStatusEntry, idx: number): void 
             next.add(file.path);
         }
         selectedPaths = next;
-        lastClickedIndex = idx;
+        selectionAnchor = file.path;
         return;
     }
 
     selectedPaths = new Set([file.path]);
-    lastClickedIndex = idx;
+    selectionAnchor = file.path;
     onOpenDiff($state.snapshot(file), isImmutable);
 }
 
-function handleFileContextMenu(e: MouseEvent, file: JjStatusEntry, idx: number): void {
+function handleFileContextMenu(e: MouseEvent, file: JjStatusEntry): void {
     e.preventDefault();
     e.stopPropagation();
     if (!selectedPaths.has(file.path)) {
         selectedPaths = new Set([file.path]);
-        lastClickedIndex = idx;
+        selectionAnchor = file.path;
     }
     menuPosX = e.clientX;
     menuPosY = e.clientY;
     menuOpenerEl = e.currentTarget instanceof HTMLElement ? e.currentTarget : null;
-    contextMenu = { x: e.clientX, y: e.clientY, file };
+    contextMenu = { x: e.clientX, y: e.clientY, file, treeMode };
 }
 
 function triggerRemoteFileAction(action: 'open' | 'copy'): void {
@@ -627,7 +656,7 @@ function triggerRemoteFileAction(action: 'open' | 'copy'): void {
 }
 
 function triggerSplit(placement: 'before' | 'after'): void {
-    const pathsToSplit = files.filter((f) => selectedPaths.has(f.path)).map((f) => f.path);
+    const pathsToSplit = visibleFiles.filter((f) => selectedPaths.has(f.path)).map((f) => f.path);
     closeContextMenu();
     if (pathsToSplit.length === 0 || isImmutable) {
         return;
@@ -713,7 +742,7 @@ function handleWindowKeydown(e: KeyboardEvent): void {
         if (insideDetails) {
             e.preventDefault();
             selectedPaths = new Set();
-            lastClickedIndex = null;
+            selectionAnchor = null;
         }
     }
 }
@@ -961,6 +990,17 @@ function handleWindowKeydown(e: KeyboardEvent): void {
                 {/if}
             </div>
             <div class="files-header-actions">
+                {#if onSetChangedFilesViewMode}
+                    <button
+                        type="button"
+                        class="secondary-button files-view-toggle"
+                        title={viewToggleLabel}
+                        aria-label={viewToggleLabel}
+                        onclick={() => onSetChangedFilesViewMode?.(treeMode ? 'list' : 'tree')}
+                    >
+                        <span class="codicon codicon-{treeMode ? 'list-flat' : 'list-tree'}" aria-hidden="true"></span>
+                    </button>
+                {/if}
                 {#if isActiveUploadedChange && unuploadedFilePaths && unuploadedFilePaths.length > 0 && onCompareWithUploaded}
                     <button
                         type="button"
@@ -994,66 +1034,103 @@ function handleWindowKeydown(e: KeyboardEvent): void {
                         <span class="codicon codicon-check-all"></span>
                         No changed files.
                     </div>
+                {:else if treeMode}
+                    {@render treeRows(fileTree, 0)}
                 {:else}
-                    {#each files as file, idx (file.path)}
-                        {@const { dir, name, title } = getFileLabel(file)}
-                        {@const conflictLabel = file.conflictSides ? `${file.conflictSides}-way conflict` : 'Conflicted file'}
-                        {@const isSelected = selectedPaths.has(file.path)}
-                        <button
-                            type="button"
-                            class="file-row"
-                            class:selected={isSelected}
-                            data-selected={isSelected ? 'true' : 'false'}
-                            data-file-path={file.path}
-                            onclick={(e) => handleFileClick(e, file, idx)}
-                            oncontextmenu={(e) => handleFileContextMenu(e, file, idx)}
-                            onkeydown={(e) => {
-                                if (e.key === 'Enter' || e.key === ' ') {
-                                    e.preventDefault();
-                                    selectedPaths = new Set([file.path]);
-                                    lastClickedIndex = idx;
-                                    onOpenDiff($state.snapshot(file), isImmutable);
-                                }
-                            }}
-                        >
-                            <span
-                                class="codicon codicon-{getFileIcon(file.status, file.conflicted)} file-icon"
-                                style:color={getFileColor(file.status, file.conflicted)}
-                                title={file.conflicted ? conflictLabel : undefined}
-                                aria-label={file.conflicted ? conflictLabel : undefined}
-                            ></span>
-                            <span class="file-path-container" {title}>
-                                {#if dir}<span class="file-dir">{dir}</span>{/if}<span class="file-name" style:color={file.conflicted ? 'var(--vscode-gitDecoration-conflictingResourceForeground, #e51400)' : undefined}>{name}</span>
-                            </span>
-                            <span class="file-meta-group">
-                                {#if file.additions !== undefined || file.deletions !== undefined}
-                                    <span class="file-diff-stats">
-                                        {#if (file.additions ?? 0) > 0}
-                                            <span class="stat-added">+{file.additions}</span>
-                                        {/if}
-                                        {#if (file.deletions ?? 0) > 0}
-                                            <span class="stat-deleted">-{file.deletions}</span>
-                                        {/if}
-                                    </span>
-                                {/if}
-                                {#if unuploadedSet.has(file.path)}
-                                    <span
-                                        class="file-status-badge status-unuploaded"
-                                        title={`File modified since upload to ${codeForgeChange?.providerName || 'remote'}`}
-                                    >unuploaded</span>
-                                {/if}
-                                {#if file.conflicted}
-                                    <span class="file-status-badge status-conflicted" title={conflictLabel}>{file.conflictSides ? `${file.conflictSides}-way conflict` : 'conflicted'}</span>
-                                {:else}
-                                    <span class="file-status-badge status-{file.status}">{file.status}</span>
-                                {/if}
-                            </span>
-                        </button>
+                    {#each files as file (file.path)}
+                        {@render fileRow(file, 0)}
                     {/each}
                 {/if}
             </div>
         </div>
     </div>
+
+    {#snippet treeRows(nodes: ChangedFileNode[], depth: number)}
+        <ul class="file-tree-level" role="list">
+            {#each nodes as node (`${node.kind}:${node.path}`)}
+                <li>
+                    {#if node.kind === 'directory'}
+                        {@const collapsed = isDirectoryCollapsed(node.paths, collapsedFolders)}
+                        <button
+                            type="button"
+                            class="file-tree-row file-folder-row"
+                            style:--file-depth={depth}
+                            aria-expanded={!collapsed}
+                            title={node.paths[node.paths.length - 1]}
+                            onclick={() => onSetChangedFilesFolderCollapsed?.(node.paths, !collapsed)}
+                        >
+                            <span class="codicon codicon-chevron-{collapsed ? 'right' : 'down'} tree-twistie" aria-hidden="true"></span>
+                            <span class="codicon codicon-{collapsed ? 'folder' : 'folder-opened'} file-icon" aria-hidden="true"></span>
+                            <span class="file-path-container">{node.label}</span>
+                        </button>
+                        {#if !collapsed}
+                            {@render treeRows(node.children, depth + 1)}
+                        {/if}
+                    {:else}
+                        {@render fileRow(node.file, depth)}
+                    {/if}
+                </li>
+            {/each}
+        </ul>
+    {/snippet}
+
+    {#snippet fileRow(file: JjStatusEntry, depth: number)}
+        {@const { dir, name, title } = getFileLabel(file)}
+        {@const conflictLabel = file.conflictSides ? `${file.conflictSides}-way conflict` : 'Conflicted file'}
+        {@const isSelected = selectedPaths.has(file.path)}
+        <button
+            type="button"
+            class="file-row"
+            class:file-tree-row={treeMode}
+            class:selected={isSelected}
+            style:--file-depth={treeMode ? depth : undefined}
+            data-selected={isSelected ? 'true' : 'false'}
+            data-file-path={file.path}
+            onclick={(e) => handleFileClick(e, file)}
+            oncontextmenu={(e) => handleFileContextMenu(e, file)}
+            onkeydown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    selectedPaths = new Set([file.path]);
+                    selectionAnchor = file.path;
+                    onOpenDiff($state.snapshot(file), isImmutable);
+                }
+            }}
+        >
+            <span
+                class="codicon codicon-{getFileIcon(file.status, file.conflicted)} file-icon"
+                style:color={getFileColor(file.status, file.conflicted)}
+                title={file.conflicted ? conflictLabel : undefined}
+                aria-label={file.conflicted ? conflictLabel : undefined}
+            ></span>
+            <span class="file-path-container" {title}>
+                {#if dir}<span class="file-dir">{dir}</span>{/if}<span class="file-name" style:color={file.conflicted ? 'var(--vscode-gitDecoration-conflictingResourceForeground, #e51400)' : undefined}>{name}</span>
+            </span>
+            <span class="file-meta-group">
+                {#if file.additions !== undefined || file.deletions !== undefined}
+                    <span class="file-diff-stats">
+                        {#if (file.additions ?? 0) > 0}
+                            <span class="stat-added">+{file.additions}</span>
+                        {/if}
+                        {#if (file.deletions ?? 0) > 0}
+                            <span class="stat-deleted">-{file.deletions}</span>
+                        {/if}
+                    </span>
+                {/if}
+                {#if unuploadedSet.has(file.path)}
+                    <span
+                        class="file-status-badge status-unuploaded"
+                        title={`File modified since upload to ${codeForgeChange?.providerName || 'remote'}`}
+                    >unuploaded</span>
+                {/if}
+                {#if file.conflicted}
+                    <span class="file-status-badge status-conflicted" title={conflictLabel}>{file.conflictSides ? `${file.conflictSides}-way conflict` : 'conflicted'}</span>
+                {:else}
+                    <span class="file-status-badge status-{file.status}">{file.status}</span>
+                {/if}
+            </span>
+        </button>
+    {/snippet}
 
     {#if contextMenu}
         <div
@@ -1593,7 +1670,8 @@ function handleWindowKeydown(e: KeyboardEvent): void {
         gap: 2px;
     }
 
-    .file-row {
+    .file-row,
+    .file-folder-row {
         display: flex;
         align-items: center;
         gap: 8px;
@@ -1614,11 +1692,13 @@ function handleWindowKeydown(e: KeyboardEvent): void {
         background-color: var(--vscode-keybindingTable-rowsBackground, var(--vscode-tree-tableOddRowsBackground, rgba(128, 128, 128, 0.04)));
     }
 
-    .file-row:hover {
-        background-color: var(--vscode-list-hoverBackground, rgba(128, 128, 128, 0.1));
+    .file-row:hover,
+    .file-folder-row:hover {
+        background-color: var(--vscode-list-hoverBackground, color-mix(in srgb, var(--vscode-foreground) 10%, transparent));
     }
 
-    .file-row:focus-visible {
+    .file-row:focus-visible,
+    .file-folder-row:focus-visible {
         outline: 1px solid var(--vscode-focusBorder);
         background-color: var(--vscode-list-focusBackground, var(--vscode-list-hoverBackground));
     }
@@ -1642,6 +1722,26 @@ function handleWindowKeydown(e: KeyboardEvent): void {
     .file-row.selected .file-dir,
     .file-row.selected .file-name {
         color: var(--vscode-list-activeSelectionForeground, var(--vscode-foreground));
+    }
+
+    .file-tree-level {
+        list-style: none;
+        padding: 0;
+        margin: 0;
+    }
+
+    .file-tree-row {
+        padding-inline-start: calc(8px + var(--file-depth) * 16px);
+    }
+
+    .file-row.file-tree-row {
+        padding-inline-start: calc(28px + var(--file-depth) * 16px);
+    }
+
+    .tree-twistie {
+        flex: 0 0 12px;
+        width: 12px;
+        color: var(--vscode-descriptionForeground);
     }
 
     .details-context-menu {
@@ -1864,6 +1964,7 @@ function handleWindowKeydown(e: KeyboardEvent): void {
         flex-wrap: wrap;
         gap: 6px;
     }
+
 
     .unuploaded-diff-button {
         color: var(--vscode-button-secondaryForeground);

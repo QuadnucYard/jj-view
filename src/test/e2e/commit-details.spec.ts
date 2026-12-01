@@ -40,6 +40,12 @@ test.describe('Commit Details E2E', () => {
                 files: { 'f.txt': 'modified content' },
             },
             {
+                label: 'compact-tree',
+                parents: ['initial'],
+                description: 'compact folder fixture',
+                files: { 'src/core/ui/button.ts': 'export const label = "Button";', 'README.md': 'root file' },
+            },
+            {
                 label: 'empty-commit',
                 parents: ['initial'],
                 description: 'empty and tagged',
@@ -74,6 +80,24 @@ test.describe('Commit Details E2E', () => {
             page = setup.page;
 
             await focusJJLog(page);
+        });
+
+        test('Toggles compact changed-file folders in the details webview', async () => {
+            await (await waitForLogCommitRow(page, 'compact folder fixture')).click();
+            const details = await getDetailsWebview(page);
+            const file = details.locator('[data-file-path="src/core/ui/button.ts"]');
+            const folder = details.getByRole('button', { name: 'src/core/ui', exact: true });
+
+            await expect(file).toHaveText(/src\/core\/ui\/button\.ts/);
+            await details.getByRole('button', { name: 'View as Tree' }).click();
+            await expect(folder).toHaveAttribute('aria-expanded', 'true');
+            await expect(file.locator('.file-path-container')).toHaveText('button.ts');
+            await folder.press('Enter');
+            await expect(folder).toHaveAttribute('aria-expanded', 'false');
+            await expect(file).toHaveCount(0);
+            await expect(details.locator('[data-file-path="README.md"]')).toBeVisible();
+            await details.getByRole('button', { name: 'View as List' }).click();
+            await expect(file).toHaveText(/src\/core\/ui\/button\.ts/);
         });
 
         test('Opens with correct ID, description, and file list', async () => {
