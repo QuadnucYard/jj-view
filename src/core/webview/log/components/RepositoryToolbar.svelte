@@ -59,47 +59,63 @@ const activeWorkspace = $derived(workspaces.find((workspace) => workspace.name =
             <span class="location-label" data-testid="graph-workspace-label" title={workspaces[0].path}>{workspaces[0].name}</span>
         {/if}
     {/if}
-    <button class:enabled={state.followEditor} type="button" aria-label="Follow Editor" aria-pressed={state.followEditor}
-        title="Switch graph repositories when the active editor belongs to another repository"
-        onclick={() => onSetFollowEditor(!state.followEditor)}><span class="codicon codicon-link" aria-hidden="true"></span><span class="follow-label">Follow Editor</span></button>
-    <button class:enabled={graphShowCommitId} type="button" aria-label="Show Git commit IDs" aria-pressed={graphShowCommitId}
-        title="Show short Git commit IDs beside change IDs"
-        onclick={() => onSetGraphShowCommitId(!graphShowCommitId)}><span class="codicon codicon-git-commit" aria-hidden="true"></span></button>
+    <div class="toolbar-actions">
+        <button type="button" aria-label="Follow Editor" aria-pressed={state.followEditor}
+            title="Switch graph repositories when the active editor belongs to another repository"
+            onclick={() => onSetFollowEditor(!state.followEditor)}>
+            <span class="codicon codicon-link" aria-hidden="true"></span>
+        </button>
+        <button type="button" aria-label="Show Git commit IDs" aria-pressed={graphShowCommitId}
+            title="Show short Git commit IDs beside change IDs"
+            onclick={() => onSetGraphShowCommitId(!graphShowCommitId)}>
+            <span class="codicon codicon-git-commit" aria-hidden="true"></span>
+        </button>
+    </div>
 </div>
 
 <style>
     .repository-toolbar {
-        container-type: inline-size;
-        display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-height: 35px; padding: 0 8px;
+        box-sizing: border-box;
+        display: flex; flex: none; align-items: center; gap: 6px; height: 35px; padding-inline-start: 8px;
         border-bottom: 1px solid var(--vscode-editorGroupHeader-tabsBorder);
         background: var(--vscode-editorGroupHeader-tabsBackground); color: var(--vscode-foreground);
         font-family: var(--vscode-font-family); font-size: var(--vscode-font-size);
     }
     select {
-        min-width: 0; max-width: min(260px, 100%); padding: 3px; border-radius: 6px; font: inherit;
+        min-width: 0; max-width: 260px; padding: 3px; border-radius: 6px; font: inherit;
         color: var(--vscode-input-foreground); background: var(--vscode-input-background);
         border: 1px solid var(--vscode-input-border, var(--vscode-widget-border));
     }
     .location-label {
-        max-width: min(260px, 100%); overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+        min-width: 0; max-width: 260px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
     }
-    .location-separator { color: var(--vscode-descriptionForeground); }
+    .location-separator { flex: none; color: var(--vscode-descriptionForeground); }
+    .toolbar-actions {
+        display: flex; flex: none; gap: 4px; margin-inline-start: auto;
+    }
     button {
-        cursor: pointer; white-space: nowrap; font: inherit; padding: 4px 6px; border-radius: 4px;
-        display: flex; align-items: center; gap: 4px;
-        border: 1px solid var(--vscode-widget-border);
-        background: var(--vscode-editor-background); color: var(--vscode-foreground);
+        display: grid; place-items: center; width: 26px; height: 26px; padding: 0;
+        border: 0; border-radius: 4px; cursor: pointer;
+        background: transparent; color: var(--vscode-descriptionForeground);
     }
-    button.enabled {
-        background: var(--vscode-inputOption-activeBackground, var(--vscode-list-activeSelectionBackground));
-        border-color: var(--vscode-inputOption-activeBorder, var(--vscode-focusBorder));
-        color: var(--vscode-inputOption-activeForeground, var(--vscode-list-activeSelectionForeground));
+    button:hover { background: var(--vscode-toolbar-hoverBackground, var(--vscode-list-hoverBackground)); }
+    button[aria-pressed='true'] {
+        background: color-mix(in srgb, var(--vscode-button-background) 80%, var(--vscode-foreground));
+        color: var(--vscode-button-foreground);
     }
-    button:hover { background: var(--vscode-list-hoverBackground); }
-    button:focus-visible, select:focus-visible {
+    button[aria-pressed='true']:hover {
+        background: color-mix(in srgb, var(--vscode-button-hoverBackground, var(--vscode-button-background)) 80%, var(--vscode-foreground));
+    }
+    select:focus-visible {
         outline: 1px solid var(--vscode-focusBorder); outline-offset: 1px;
     }
-    @container (max-width: 360px) {
-        .follow-label { display: none; }
+    button:focus-visible {
+        outline: 1px solid var(--vscode-focusBorder); outline-offset: -2px;
+    }
+    button[aria-pressed='true']:focus-visible {
+        outline-color: var(--vscode-button-foreground);
+    }
+    @media (forced-colors: active) {
+        button[aria-pressed='true'] { border: 1px solid currentColor; }
     }
 </style>
