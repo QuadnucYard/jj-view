@@ -6,7 +6,7 @@
 import path from 'pathe';
 import { CoalescingQueue } from '../../utils/coalescing-queue';
 import { getErrorMessage, toError } from '../../utils/error-utils';
-import { canAbsorbCommit } from '../../utils/jj-utils';
+import { canAbsorbCommit, isRootCommit } from '../../utils/jj-utils';
 import { LruCache } from '../../utils/lru-cache';
 import type { LoggerChannel } from '../../utils/output-channel';
 import { type CodeForgeService, MANUAL_REFRESH_REASON } from '../code-forge-service';
@@ -795,6 +795,16 @@ export class LogViewController implements Disposable {
     }
 
     private async _openDetails(repo: JjRepository, request: ActionPayload): Promise<void> {
+        const revision = request.changeId.trim();
+        if (revision === 'root()') {
+            return;
+        }
+        const cached = this._commits.find((entry) => entry.change_id === revision);
+        const repoVersion = this._repoChangeVersion;
+        const entry = cached ?? (await repo.jj.getLog({ revision, limit: 1, omitChanges: true }).catch(() => []))[0];
+        if (this._isStaleRefresh(repo, repoVersion) || (entry && isRootCommit(entry))) {
+            return;
+        }
         await this._host.nav.openCommitDetails(
             repo.rootUri,
             request.changeId,

@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { canAbsorbCommit, canSquashCommit, isMutableCommit } from '../../../../utils/jj-utils';
+import { canAbsorbCommit, canSquashCommit, isMutableCommit, isRootCommit } from '../../../../utils/jj-utils';
 import type { CommitAction } from '../../../host/ipc/log-view-schemas';
 import type { JjLogEntry } from '../../../jj-types';
 
@@ -34,9 +34,11 @@ export function computeCommitActions(
         describe: isMutableCommit(commit) && !hiddenActions.has('describe'),
     };
 
+    const isRoot = isRootCommit(commit);
     const vscodeContext = {
         webviewSection: 'commit',
         'jj.isCurrentWorkingCopy': commit.is_current_working_copy,
+        'jj.isRoot': isRoot,
 
         'jj.newChildVisible': visibleActions.newChild,
         'jj.editVisible': visibleActions.edit,
@@ -61,7 +63,7 @@ export function computeCommitActions(
         // Edit, Duplicate, Revert, and New Child apply to a single commit
         'jj.canEdit':
             isMutableCommit(commit) && !commit.is_current_working_copy && (!isSelected || selectionCount <= 1),
-        'jj.canDuplicate': !isSelected || selectionCount <= 1,
+        'jj.canDuplicate': !isRoot && (!isSelected || selectionCount <= 1),
         'jj.canRevert': commit.parents.length > 0 && (!isSelected || selectionCount <= 1),
         'jj.canNewChild': !isSelected || selectionCount <= 1,
 
@@ -141,6 +143,14 @@ export function findMatchingCommit(commits: readonly JjLogEntry[], query: string
         const wc = commits.find((c) => c.is_current_working_copy);
         if (wc) {
             return wc;
+        }
+    }
+
+    // 5b. Root commit root()
+    if (q === 'root()') {
+        const rootCommit = commits.find((c) => isRootCommit(c));
+        if (rootCommit) {
+            return rootCommit;
         }
     }
 

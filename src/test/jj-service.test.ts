@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import type { ProcessExecOptions, ProcessResult } from '../core/host/host-system';
 import { NodeHostFs, NodeHostProcess, NodeHostSystem } from '../core/host/node-host-system';
 import { JjProcessTracker } from '../core/jj-process-tracker';
+import { JjWorkspaceSchema } from '../core/jj-schemas';
 import { formatRootFileFileset, ImmutableCommitError, JjService, NO_OP_LOGGER } from '../core/jj-service';
 import { normalizeDriveLetter } from '../core/uri-utils';
 import { ScopedSymlink, ScopedTempDir } from './scoped-helpers';
@@ -432,8 +433,8 @@ log = "none()"
             expect(fs.existsSync(path.join(wsPath, '.jj'))).toBe(true);
 
             // Verify it shows up in workspace list
-            const output = repo.listWorkspaces();
-            expect(output).toContain('new_ws');
+            const workspaces = repo.listWorkspaces();
+            expect(workspaces).toContain('new_ws');
         });
 
         test('getWorkspaceRoot returns correct paths', async () => {
@@ -453,27 +454,36 @@ log = "none()"
             await jjService.workspaceAdd(wsPath, 'ws_to_forget');
 
             // Verify it exists in list
-            let output = repo.listWorkspaces();
-            expect(output).toContain('ws_to_forget');
+            let workspaces = repo.listWorkspaces();
+            expect(workspaces).toContain('ws_to_forget');
 
             // Forget it
             await jjService.workspaceForget('ws_to_forget');
 
             // Verify it's gone from list
-            output = repo.listWorkspaces();
-            expect(output).not.toContain('ws_to_forget');
+            workspaces = repo.listWorkspaces();
+            expect(workspaces).not.toContain('ws_to_forget');
 
             // Directory should still exist (jj forget doesnt delete path)
             expect(fs.existsSync(wsPath)).toBe(true);
         });
 
-        test('getWorkspaces returns all workspace names', async () => {
+        test('getWorkspaces returns all workspace names and target change IDs', async () => {
             await jjService.workspaceAdd(path.join(repo.path, 'ws1'), 'ws1');
             await jjService.workspaceAdd(path.join(repo.path, 'ws_colon'), 'ws:colon');
             await jjService.workspaceAdd(path.join(repo.path, 'ws-dash_under'), 'ws-dash_under');
 
+            expect(repo.listWorkspaces().sort()).toEqual(['default', 'ws-dash_under', 'ws1', 'ws:colon']);
+
             const workspaces = await jjService.getWorkspaces();
             expect(workspaces.map((w) => w.name).sort()).toEqual(['default', 'ws-dash_under', 'ws1', 'ws:colon']);
+            for (const ws of workspaces) {
+                expect(ws.change_id).toMatch(/^[k-z]{32}$/);
+                expect(ws.change_id_shortest).toBeTruthy();
+                expect(ws.change_id?.startsWith(ws.change_id_shortest ?? '')).toBe(true);
+            }
+
+            expect(JjWorkspaceSchema.parse({ name: 'stale', path: null })).toEqual({ name: 'stale', path: '' });
         });
 
         test('creates a new change with parent', async () => {
@@ -1088,6 +1098,14 @@ log = "none()"
         repo.new(['@'], 'empty child');
         const [emptyLog] = await jjService.getLog({ revision: '@' });
         expect(emptyLog.is_empty).toBe(true);
+    });
+
+    test('getLog populates is_root accurately for root() and non-root revisions', async () => {
+        const [rootLog] = await jjService.getLog({ revision: 'root()' });
+        expect(rootLog.is_root).toBe(true);
+
+        const [wcLog] = await jjService.getLog({ revision: '@' });
+        expect(wcLog.is_root).toBe(false);
     });
 
     test('getLog parses parents_immutable correctly', async () => {

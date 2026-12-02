@@ -24,8 +24,15 @@ export type JjTag = z.infer<typeof JjTagSchema>;
 export const JjWorkspaceSchema = z.object({
     /** The name of the Jujutsu workspace. */
     name: z.string(),
-    /** The filesystem path to the workspace root. */
-    path: z.string(),
+    /** The filesystem path to the workspace root (empty if unrecorded or stale). */
+    path: z
+        .string()
+        .nullable()
+        .transform((val) => val ?? ''),
+    /** The full change ID of the workspace's working-copy commit. */
+    change_id: z.string().optional(),
+    /** The shortest unique prefix of the workspace's working-copy change ID. */
+    change_id_shortest: z.string().optional(),
     stale: z.boolean().optional(),
     missing: z.boolean().optional(),
 });
@@ -195,6 +202,8 @@ export function createJjOutputSchemas(platform?: HostPlatform | string) {
         is_current_working_copy: z.boolean().optional(),
         /** Whether this commit revision is immutable. */
         is_immutable: z.boolean().optional(),
+        /** Whether this commit is the repository root commit (`root()`). */
+        is_root: z.boolean().optional(),
         /** Whether the revision contains no changes (empty). */
         is_empty: z.boolean().optional(),
         /** Whether the change ID is divergent (points to multiple commits). */

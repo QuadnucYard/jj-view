@@ -11,7 +11,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -394,4 +396,257 @@ func TestRPCDispatch_WorkspaceDomain(t *testing.T) {
 	if !ok || mValid["success"] != true {
 		t.Fatalf("expected success=true, got %v", resValid)
 	}
+}
+
+func TestWorkspaceDeleteRPC(t *testing.T) {
+	if _, err := exec.LookPath("jj"); err != nil {
+		t.Skip("jj executable not found on PATH")
+	}
+
+	parentDir := t.TempDir()
+	mainRepoDir := filepath.Join(parentDir, "main-repo")
+	if err := os.MkdirAll(mainRepoDir, 0755); err != nil {
+		t.Fatalf("mkdir mainRepoDir: %v", err)
+	}
+
+	runJJ := func(dir string, args ...string) string {
+		t.Helper()
+		cmd := exec.Command("jj", args...)
+		cmd.Dir = dir
+		cmd.Env = append(os.Environ(),
+			"JJ_CONFIG=",
+			"JJ_USER=Test User",
+			"JJ_EMAIL=test@example.com",
+		)
+		var stdout, stderr bytes.Buffer
+		cmd.Stdout = &stdout
+		cmd.Stderr = &stderr
+		if err := cmd.Run(); err != nil {
+			t.Fatalf("jj %v in %s failed: %v\nstdout: %s\nstderr: %s", args, dir, err, stdout.String(), stderr.String())
+		}
+		return stdout.String()
+	}
+
+	runJJ(mainRepoDir, "git", "init")
+	if err := os.MkdirAll(filepath.Join(mainRepoDir, ".workspaces"), 0755); err != nil {
+		t.Fatalf("mkdir .workspaces: %v", err)
+	}
+	nestedWsDir := filepath.Join(mainRepoDir, ".workspaces", "nested-ws")
+	siblingWsDir := filepath.Join(parentDir, "sibling-ws")
+	allowedSiblingWsDir := filepath.Join(parentDir, "allowed-sibling-ws")
+	activeSecondaryWsDir := filepath.Join(parentDir, "active-secondary-ws")
+
+	runJJ(mainRepoDir, "workspace", "add", nestedWsDir, "--name", "nested-ws")
+	runJJ(mainRepoDir, "workspace", "add", siblingWsDir, "--name", "sibling-ws")
+	runJJ(mainRepoDir, "workspace", "add", allowedSiblingWsDir, "--name", "allowed-sibling-ws")
+	runJJ(mainRepoDir, "workspace", "add", activeSecondaryWsDir, "--name", "active-secondary-ws")
+
+	callDelete := func(srv *Server, id string, repoRoot string, workspaceName string, expectedPath ...string) (any, *protocol.RPCError) {
+		t.Helper()
+		request := map[string]string{"repoRoot": repoRoot, "workspaceName": workspaceName}
+		if len(expectedPath) != 0 {
+			request["expectedPath"] = expectedPath[0]
+		}
+		params, _ := json.Marshal(request)
+		return srv.dispatch(context.Background(), "c1", &protocol.Request{
+			JSONRPC: "2.0",
+			ID:      rawRPCID(id),
+			Method:  "workspace.delete",
+			Params:  params,
+		})
+	}
+
+	listWorkspaces := func(dir string) []string {
+		t.Helper()
+		out := runJJ(dir, "workspace", "list", "--ignore-working-copy", "--color", "never", "-T", `json(name) ++ "\n"`)
+		var names []string
+		for _, rawLine := range strings.Split(out, "\n") {
+			line := strings.TrimSpace(rawLine)
+			if line == "" {
+				continue
+			}
+			var name string
+			if err := json.Unmarshal([]byte(line), &name); err != nil {
+				t.Fatalf("failed to parse workspace name %q: %v", line, err)
+			}
+			names = append(names, name)
+		}
+		return names
+	}
+
+	t.Run("from main repo: nested, sibling, allowed sibling, active, and invalid cases", func(t *testing.T) {
+		srv, err := NewServer(Config{
+			RepoRoot:    mainRepoDir,
+			UserDataDir: filepath.Join(parentDir, "user-data-main"),
+		})
+		if err != nil {
+			t.Fatalf("NewServer: %v", err)
+		}
+		defer func() {
+			closeCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			defer cancel()
+			_ = srv.Close(closeCtx)
+		}()
+
+		if _, rpcErr := callDelete(srv, "moved", mainRepoDir, "nested-ws", siblingWsDir); rpcErr == nil ||
+			!strings.Contains(rpcErr.Message, "Workspace directory changed") {
+			t.Fatalf("expected directory change to prevent deletion, got %+v", rpcErr)
+		}
+
+		// 1. Delete nested workspace
+		res, rpcErr := callDelete(srv, "1", mainRepoDir, "nested-ws", nestedWsDir)
+		if rpcErr != nil {
+			t.Fatalf("delete nested-ws failed: %+v", rpcErr)
+		}
+		if m, ok := res.(map[string]any); !ok || m["success"] != true {
+			t.Fatalf("expected success=true, got %v", res)
+		} else if paths, ok := m["deletedPaths"].([]string); !ok || len(paths) == 0 {
+			t.Fatalf("expected non-empty deletedPaths, got %v", m["deletedPaths"])
+		}
+		if _, err := os.Stat(nestedWsDir); !os.IsNotExist(err) {
+			t.Fatalf("expected nestedWsDir to be deleted, stat err=%v", err)
+		}
+		wsList := listWorkspaces(mainRepoDir)
+		if slices.Contains(wsList, "nested-ws") {
+			t.Fatalf("expected nested-ws to be forgotten, got %v", wsList)
+		}
+
+		// 1b. Missing workspace directory on disk: matches installed jj's `workspace root` behavior
+		staleWsDir := filepath.Join(mainRepoDir, ".workspaces", "stale-ws")
+		runJJ(mainRepoDir, "workspace", "add", staleWsDir, "--name", "stale-ws")
+		if err := os.RemoveAll(staleWsDir); err != nil {
+			t.Fatalf("remove staleWsDir: %v", err)
+		}
+		res, rpcErr = callDelete(srv, "missing", mainRepoDir, "stale-ws", staleWsDir)
+		if m, ok := res.(map[string]any); rpcErr != nil || !ok || m["directoryMissing"] != true {
+			t.Fatalf("expected missing directory result, got %v, %+v", res, rpcErr)
+		}
+		if !slices.Contains(listWorkspaces(mainRepoDir), "stale-ws") {
+			t.Fatal("expected missing workspace to remain registered until confirmed")
+		}
+		probeCmd := exec.Command("jj", "workspace", "root", "--ignore-working-copy", "--name=stale-ws")
+		probeCmd.Dir = mainRepoDir
+		_, probeErr := probeCmd.CombinedOutput()
+		_, rpcErr = callDelete(srv, "1b", mainRepoDir, "stale-ws")
+		wsList = listWorkspaces(mainRepoDir)
+		if probeErr == nil {
+			if rpcErr != nil {
+				t.Fatalf("expected stale-ws delete to succeed when jj resolves root, got %+v", rpcErr)
+			}
+			if slices.Contains(wsList, "stale-ws") {
+				t.Fatalf("expected stale-ws to be forgotten, got %v", wsList)
+			}
+		} else {
+			if rpcErr == nil || !strings.Contains(rpcErr.Message, "Could not find workspace directory") {
+				t.Fatalf("expected 'Could not find workspace directory' error for stale-ws, got %+v", rpcErr)
+			}
+			if !slices.Contains(wsList, "stale-ws") {
+				t.Fatalf("expected stale-ws to remain tracked when directory is missing, got %v", wsList)
+			}
+			runJJ(mainRepoDir, "workspace", "forget", "stale-ws")
+		}
+
+		// 2. Delete sibling workspace outside mainRepoDir
+		if _, rpcErr := callDelete(srv, "2", mainRepoDir, "sibling-ws"); rpcErr != nil {
+			t.Fatalf("delete sibling-ws failed: %+v", rpcErr)
+		}
+		if _, err := os.Stat(siblingWsDir); !os.IsNotExist(err) {
+			t.Fatalf("expected siblingWsDir to be deleted, stat err=%v", err)
+		}
+		wsList = listWorkspaces(mainRepoDir)
+		if slices.Contains(wsList, "sibling-ws") {
+			t.Fatalf("expected sibling-ws to be forgotten, got %v", wsList)
+		}
+
+		// 3. Delete workspace previously registered via workspace.addAllowedRoot
+		addParams, _ := json.Marshal(map[string]string{"path": allowedSiblingWsDir})
+		if _, rpcErr := srv.dispatch(context.Background(), "c1", &protocol.Request{
+			JSONRPC: "2.0",
+			ID:      rawRPCID("3a"),
+			Method:  "workspace.addAllowedRoot",
+			Params:  addParams,
+		}); rpcErr != nil {
+			t.Fatalf("addAllowedRoot failed: %+v", rpcErr)
+		}
+		if _, rpcErr := callDelete(srv, "3b", mainRepoDir, "allowed-sibling-ws"); rpcErr != nil {
+			t.Fatalf("delete allowed-sibling-ws failed: %+v", rpcErr)
+		}
+		if _, err := os.Stat(allowedSiblingWsDir); !os.IsNotExist(err) {
+			t.Fatalf("expected allowedSiblingWsDir to be deleted, stat err=%v", err)
+		}
+		canonicalAllowed, _ := filepath.EvalSymlinks(allowedSiblingWsDir)
+		for _, root := range srv.fsMgr.AllowedRoots() {
+			if root == allowedSiblingWsDir || (canonicalAllowed != "" && root == canonicalAllowed) {
+				t.Fatalf("expected allowedSiblingWsDir to be removed from AllowedRoots, got %v", srv.fsMgr.AllowedRoots())
+			}
+		}
+
+		// 4. Reject invalid params, outside repoRoot, unknown workspace, and active workspace
+		if _, rpcErr := callDelete(srv, "4a", "", "default"); rpcErr == nil || rpcErr.Code != protocol.CodeInvalidParams {
+			t.Fatalf("expected CodeInvalidParams for empty repoRoot, got %+v", rpcErr)
+		}
+		if _, rpcErr := callDelete(srv, "4b", mainRepoDir, ""); rpcErr == nil || rpcErr.Code != protocol.CodeInvalidParams {
+			t.Fatalf("expected CodeInvalidParams for empty workspaceName, got %+v", rpcErr)
+		}
+		outsideDir := t.TempDir()
+		if _, rpcErr := callDelete(srv, "4c", outsideDir, "default"); rpcErr == nil || rpcErr.Code != protocol.CodeSecurityError {
+			t.Fatalf("expected CodeSecurityError for unallowed repoRoot, got %+v", rpcErr)
+		}
+		if _, rpcErr := callDelete(srv, "4d", mainRepoDir, "does-not-exist"); rpcErr == nil {
+			t.Fatalf("expected error for unknown workspace")
+		}
+		if _, rpcErr := callDelete(srv, "4e", mainRepoDir, "default"); rpcErr == nil || rpcErr.Code != protocol.CodeSecurityError {
+			t.Fatalf("expected CodeSecurityError when deleting active default workspace, got %+v", rpcErr)
+		}
+		if _, err := os.Stat(mainRepoDir); err != nil {
+			t.Fatalf("expected mainRepoDir to still exist: %v", err)
+		}
+		wsList = listWorkspaces(mainRepoDir)
+		if !slices.Contains(wsList, "default") {
+			t.Fatalf("expected default workspace to remain tracked, got %v", wsList)
+		}
+	})
+
+	t.Run("from secondary workspace: deletes sibling and refuses deleting main repo owning .jj/repo", func(t *testing.T) {
+		anotherSiblingDir := filepath.Join(parentDir, "another-sibling-ws")
+		runJJ(mainRepoDir, "workspace", "add", anotherSiblingDir, "--name", "another-sibling-ws")
+
+		srv, err := NewServer(Config{
+			RepoRoot:    activeSecondaryWsDir,
+			UserDataDir: filepath.Join(parentDir, "user-data-secondary"),
+		})
+		if err != nil {
+			t.Fatalf("NewServer: %v", err)
+		}
+		defer func() {
+			closeCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			defer cancel()
+			_ = srv.Close(closeCtx)
+		}()
+
+		// Can delete another sibling workspace
+		if _, rpcErr := callDelete(srv, "5a", activeSecondaryWsDir, "another-sibling-ws"); rpcErr != nil {
+			t.Fatalf("delete another-sibling-ws from secondary workspace failed: %+v", rpcErr)
+		}
+		if _, err := os.Stat(anotherSiblingDir); !os.IsNotExist(err) {
+			t.Fatalf("expected anotherSiblingDir to be deleted, stat err=%v", err)
+		}
+
+		// Refuses deleting active secondary workspace
+		if _, rpcErr := callDelete(srv, "5b", activeSecondaryWsDir, "active-secondary-ws"); rpcErr == nil || rpcErr.Code != protocol.CodeSecurityError {
+			t.Fatalf("expected CodeSecurityError for active secondary workspace, got %+v", rpcErr)
+		}
+
+		// Refuses deleting main workspace containing .jj/repo directory
+		if _, rpcErr := callDelete(srv, "5c", activeSecondaryWsDir, "default"); rpcErr == nil || rpcErr.Code != protocol.CodeSecurityError {
+			t.Fatalf("expected CodeSecurityError when deleting main workspace from secondary, got %+v", rpcErr)
+		}
+		if _, err := os.Stat(filepath.Join(mainRepoDir, ".jj", "repo")); err != nil {
+			t.Fatalf("expected main repo .jj/repo to remain intact: %v", err)
+		}
+		wsList := listWorkspaces(activeSecondaryWsDir)
+		if !slices.Contains(wsList, "default") {
+			t.Fatalf("expected default workspace to remain tracked, got %v", wsList)
+		}
+	})
 }

@@ -2,9 +2,13 @@
  * Copyright 2026 Google LLC
  * SPDX-License-Identifier: Apache-2.0
  */
+import { isNodeErrorWithCode } from '../../utils/error-utils';
 import type { CommandContext } from '../host/command-context';
+import type { HostPlatform } from '../host/host-system';
 import { showJjError } from '../host/ui-helpers';
-import { resolveWorkspaceName } from './workspace-utils';
+import { isFilesystemRootPath, pathIsAbsolute, pathJoin, pathRelative, toFsComparisonKey } from '../path-utils';
+import { getErrorMessage } from './command-utils';
+import { formatWorkspaceLabel, type ResolvedWorkspace, resolveWorkspace } from './workspace-utils';
 
 export interface WorkspaceDeletePayload {
     workspaceName?: string;
@@ -12,13 +16,20 @@ export interface WorkspaceDeletePayload {
 
 export async function workspaceDeleteCommand(ctx: CommandContext, payload?: WorkspaceDeletePayload): Promise<void> {
     const { jj } = ctx.repo;
-    const workspaceName = await resolveWorkspaceName(ctx, payload?.workspaceName);
-    if (!workspaceName) {
+    let workspace: ResolvedWorkspace | undefined;
+    try {
+        workspace = await resolveWorkspace(ctx, payload?.workspaceName);
+    } catch (e: unknown) {
+        await showJjError(ctx.host.ui, e, 'Failed to resolve workspace', ctx.repo.jj, ctx.log);
+        return;
+    }
+    if (!workspace) {
         return;
     }
 
+    const workspaceLabel = formatWorkspaceLabel(workspace);
     const YES = 'Yes, Delete Workspace';
-    const warningMessage = `Are you sure you want to forget AND delete the directory for workspace "${workspaceName}"? This action cannot be undone.`;
+    const warningMessage = `Are you sure you want to forget AND delete the directory for ${workspaceLabel}? This action cannot be undone.`;
     const result = ctx.host.ui.showModalWarning
         ? await ctx.host.ui.showModalWarning(warningMessage, YES)
         : await ctx.host.ui.showWarning(warningMessage, YES);
@@ -27,41 +38,62 @@ export async function workspaceDeleteCommand(ctx: CommandContext, payload?: Work
         return;
     }
 
+    let shouldRefreshOnError = false;
     try {
-        // Use the registered path: resolving a workspace root can fail when its
-        // directory has already been removed.
-        const workspace = (await jj.getWorkspaces()).find((w) => w.name === workspaceName);
-        if (!workspace) {
-            throw new Error(`Workspace "${workspaceName}" is not registered`);
-        }
-        const dirPath = workspace.path;
-        let directoryMissing = false;
-        try {
-            await ctx.host.system?.fs.stat(dirPath);
-        } catch (e: unknown) {
-            if (e && typeof e === 'object' && 'code' in e && e.code === 'ENOENT') {
-                directoryMissing = true;
-            } else {
-                throw e;
+        const system = ctx.host.system;
+        const platform = system?.platform;
+        const currentPath = async (): Promise<string> => {
+            const workspaces = await jj.getWorkspaces();
+            const path = workspaces.find((entry) => entry.name === workspace.name)?.path;
+            if (!path) {
+                throw new Error('Could not find workspace directory');
             }
+            if (workspace.path && toFsComparisonKey(workspace.path, platform) !== toFsComparisonKey(path, platform)) {
+                throw new Error('Workspace directory changed while awaiting confirmation');
+            }
+            return path;
+        };
+        const dirPath = await currentPath();
+        let directoryMissing: boolean;
+        if (system?.deleteWorkspace) {
+            const deleteWorkspace = system.deleteWorkspace.bind(system);
+            const result = await ctx.host.ui.withProgress(`Deleting ${workspaceLabel}...`, async () => {
+                try {
+                    return await deleteWorkspace(jj.workspaceRoot, workspace.name, dirPath);
+                } catch (err: unknown) {
+                    shouldRefreshOnError = getErrorMessage(err).includes('Workspace was forgotten');
+                    throw err;
+                }
+            });
+            directoryMissing = result === 'missing';
+            if (!directoryMissing) {
+                await jj.clearCache().catch(() => {});
+                await ctx.repo.refresh();
+                return;
+            }
+        } else {
+            const { dirExists } = await assertSafeWorkspaceDirectory(ctx, dirPath);
+            directoryMissing = !dirExists;
         }
 
         if (directoryMissing) {
             const forget = 'Yes, Forget Workspace';
-            const message = `The directory for workspace "${workspaceName}" is missing: ${dirPath}. Do you want to forget the workspace directly?`;
+            const message = `The directory for workspace "${workspace.name}" is missing: ${dirPath}. Do you want to forget the workspace directly?`;
             const choice = ctx.host.ui.showModalWarning
                 ? await ctx.host.ui.showModalWarning(message, forget)
                 : await ctx.host.ui.showWarning(message, forget);
             if (choice !== forget) {
                 return;
             }
+            if (toFsComparisonKey(await currentPath(), platform) !== toFsComparisonKey(dirPath, platform)) {
+                throw new Error('Workspace directory changed while awaiting confirmation');
+            }
         }
 
-        const progressTitle = directoryMissing
-            ? `Forgetting workspace "${workspaceName}"...`
-            : `Deleting workspace "${workspaceName}"...`;
+        const progressTitle = directoryMissing ? `Forgetting ${workspaceLabel}...` : `Deleting ${workspaceLabel}...`;
         await ctx.host.ui.withProgress(progressTitle, async () => {
-            await jj.workspaceForget(workspaceName);
+            await jj.workspaceForget(workspace.name);
+            shouldRefreshOnError = true;
             if (!directoryMissing) {
                 await rmRecursive(ctx, dirPath);
             }
@@ -69,8 +101,84 @@ export async function workspaceDeleteCommand(ctx: CommandContext, payload?: Work
 
         await ctx.repo.refresh();
     } catch (e: unknown) {
-        await showJjError(ctx.host.ui, e, 'Workspace Delete Error: Failed to delete workspace', jj, ctx.log);
+        if (shouldRefreshOnError) {
+            await jj.clearCache().catch(() => {});
+            await ctx.repo.refresh().catch(() => {});
+        }
+        await showJjError(ctx.host.ui, e, `Failed to delete ${workspaceLabel}`, ctx.repo.jj, ctx.log);
     }
+}
+
+function isSameOrAncestor(ancestor: string, target: string, platform?: HostPlatform | string): boolean {
+    const rel = pathRelative(toFsComparisonKey(ancestor, platform), toFsComparisonKey(target, platform), platform);
+    return (
+        rel === '' ||
+        rel === '.' ||
+        (rel !== '..' && !rel.startsWith('../') && !rel.startsWith('..\\') && !pathIsAbsolute(rel, platform))
+    );
+}
+
+async function assertSafeWorkspaceDirectory(ctx: CommandContext, dirPath: string): Promise<{ dirExists: boolean }> {
+    const platform = ctx.host.system?.platform;
+    const hostFs = ctx.host.system?.fs;
+    const activeRoot = ctx.repo.jj.workspaceRoot;
+
+    const dirCanonical = hostFs ? await hostFs.realpath(dirPath).catch(() => dirPath) : dirPath;
+    const activeCanonical = hostFs ? await hostFs.realpath(activeRoot).catch(() => activeRoot) : activeRoot;
+
+    if (isFilesystemRootPath(dirPath, platform) || isFilesystemRootPath(dirCanonical, platform)) {
+        throw new Error('Cannot remove filesystem root');
+    }
+
+    if (
+        isSameOrAncestor(dirPath, activeRoot, platform) ||
+        isSameOrAncestor(dirCanonical, activeCanonical, platform) ||
+        isSameOrAncestor(dirPath, activeCanonical, platform) ||
+        isSameOrAncestor(dirCanonical, activeRoot, platform)
+    ) {
+        throw new Error('Cannot delete the active workspace directory or a parent containing it');
+    }
+
+    if (!hostFs) {
+        return { dirExists: true };
+    }
+
+    try {
+        const stat = await hostFs.lstat(dirPath);
+        if (stat.isSymbolicLink() || !stat.isDirectory()) {
+            throw new Error('Refusing to delete non-directory workspace path');
+        }
+    } catch (err: unknown) {
+        if (isNodeErrorWithCode(err, 'ENOENT')) {
+            return { dirExists: false };
+        }
+        throw err;
+    }
+
+    try {
+        const mainRepoStat = await hostFs.lstat(pathJoin([dirPath, '.jj', 'repo'], platform));
+        if (mainRepoStat.isDirectory()) {
+            throw new Error('Cannot delete the main repository workspace directory containing .jj/repo');
+        }
+    } catch (err: unknown) {
+        if (!isNodeErrorWithCode(err, 'ENOENT')) {
+            throw err;
+        }
+    }
+
+    try {
+        const jjStat = await hostFs.lstat(pathJoin([dirPath, '.jj'], platform));
+        if (!jjStat.isDirectory()) {
+            throw new Error('Refusing to delete directory without .jj metadata');
+        }
+    } catch (err: unknown) {
+        if (isNodeErrorWithCode(err, 'ENOENT')) {
+            throw new Error('Refusing to delete directory without .jj metadata');
+        }
+        throw err;
+    }
+
+    return { dirExists: true };
 }
 
 /**

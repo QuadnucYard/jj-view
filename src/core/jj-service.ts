@@ -1983,7 +1983,7 @@ export class JjService {
     }
 
     async workspaceForget(workspaceName: string): Promise<void> {
-        await this.run('workspace', ['forget', workspaceName], { isMutation: true, label: 'workspaceForget' });
+        await this.run('workspace', ['forget', '--', workspaceName], { isMutation: true, label: 'workspaceForget' });
     }
 
     async workspaceRefresh(workspaceName: string): Promise<void> {
@@ -2030,8 +2030,8 @@ export class JjService {
             label: 'getWorkspaces',
         });
         return Promise.all(
-            this._parseJsonLines(output, schema, 'getWorkspaces').map(async ({ name, path, target }) => {
-                const workspace: JjWorkspace = { name, path };
+            this._parseJsonLines(output, schema, 'getWorkspaces').map(async ({ target, ...workspace }) => {
+                const { path } = workspace;
                 if (!options.includeStale || !path) {
                     return workspace;
                 }

@@ -4,6 +4,7 @@
 -->
 <script lang="ts">
 import { tick } from 'svelte';
+import { isRootCommit } from '../../../utils/jj-utils';
 import { LruCache } from '../../../utils/lru-cache';
 import {
     type ActionPayload,
@@ -307,7 +308,8 @@ function handleGraphAction(action: string, payload: ActionPayload) {
             hasImmutableSelection: hasImmutable,
         });
 
-        if (newSelection.has(payload.changeId)) {
+        const selectedCommit = commits.find((c) => c.change_id === payload.changeId);
+        if (newSelection.has(payload.changeId) && !(selectedCommit && isRootCommit(selectedCommit))) {
             void sender.getDetails(payload);
         }
         return;
