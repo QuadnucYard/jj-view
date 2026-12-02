@@ -7,6 +7,7 @@ import path from 'pathe';
 import * as vscode from 'vscode';
 import type { HostOpenOptions } from '../core/host/host-environment';
 import { getFsPathFromUri, type Uri } from '../core/uri-utils';
+import { createWorkspaceEditorPathResolver } from './workspace-editor-path';
 
 // Exact lines are anchors; unmatched lines retain their relative position inside the intervening hunk.
 function mapHunkLine(sourceOffset: number, sourceCount: number, targetStart: number, targetCount: number): number {
@@ -185,11 +186,15 @@ function getSourceEditorState(args: unknown[]): TrackedEditorState | undefined {
     return activeEditor ? captureEditorState(activeEditor) : undefined;
 }
 
-function computeOpenSync(args: unknown[], openUri: vscode.Uri): OpenSync | undefined {
+function computeOpenSync(args: unknown[], requestedUri: vscode.Uri, targetUri: vscode.Uri): OpenSync | undefined {
     const source = getSourceEditorState(args);
+    if (!source) {
+        return undefined;
+    }
+    const sourcePath = path.normalize(getFsPathFromUri(source.document.uri));
     if (
-        !source ||
-        path.normalize(getFsPathFromUri(source.document.uri)) !== path.normalize(getFsPathFromUri(openUri))
+        sourcePath !== path.normalize(getFsPathFromUri(requestedUri)) &&
+        sourcePath !== path.normalize(getFsPathFromUri(targetUri))
     ) {
         return undefined;
     }
@@ -205,9 +210,11 @@ function computeOpenSync(args: unknown[], openUri: vscode.Uri): OpenSync | undef
 // Extracts the file URI from command arguments (or active text editor),
 // converts the scheme to 'file', and strips query parameters.
 export async function openFileWithSync(uri: Uri, sourceUri?: Uri, options?: HostOpenOptions): Promise<void> {
-    const targetUri = vscode.Uri.parse(uri.toString());
+    const requestedUri = vscode.Uri.parse(uri.toString());
+    const resolveEditorPath = await createWorkspaceEditorPathResolver();
+    const targetUri = vscode.Uri.parse(resolveEditorPath(uri).toString());
     const args = sourceUri ? [vscode.Uri.parse(sourceUri.toString())] : [];
-    const sync = computeOpenSync(args, targetUri);
+    const sync = computeOpenSync(args, requestedUri, targetUri);
     if (!sync) {
         if (options) {
             await vscode.commands.executeCommand('vscode.open', targetUri, { preview: options.preview });

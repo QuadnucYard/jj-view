@@ -50,6 +50,7 @@ import type { LoggerChannel } from '../utils/output-channel';
 import { getJjViewConfig } from './config-utils';
 import { openFileWithSync } from './open-sync';
 import { getActiveDocumentUriFromWindow, getUriFromTab } from './payloads/payload-helpers';
+import { createWorkspaceEditorPathResolver } from './workspace-editor-path';
 
 export class VsCodeHostUi implements HostUi {
     async showInputBox(options?: {
@@ -374,10 +375,11 @@ export class VsCodeHostConfig implements HostConfig {
 
 export class VsCodeHostNavigation implements HostNavigation {
     async openDiff(leftUri: Uri, rightUri: Uri, title: string, options?: HostOpenOptions): Promise<void> {
+        const resolveEditorPath = await createWorkspaceEditorPathResolver();
         await vscode.commands.executeCommand(
             'vscode.diff',
-            toAbsoluteEditorUri(leftUri),
-            toAbsoluteEditorUri(rightUri),
+            resolveEditorPath(leftUri),
+            resolveEditorPath(rightUri),
             title,
             {
                 preview: options?.preview,
@@ -401,7 +403,9 @@ export class VsCodeHostNavigation implements HostNavigation {
         const params = getUriParams(resourceUri);
         const root = params.get('root') || params.get('repoRoot');
         const rootParam = root ? `&root=${encodeURIComponent(root)}` : '';
-        const virtualPath = toFileUri(resourceUri).path;
+        const resolveEditorPath = await createWorkspaceEditorPathResolver();
+        const outputUri = resolveEditorPath(toFileUri(resourceUri));
+        const virtualPath = outputUri.path;
 
         const baseUri = resourceUri.with({
             scheme: 'jj-merge-output',
@@ -421,7 +425,6 @@ export class VsCodeHostNavigation implements HostNavigation {
             path: virtualPath,
             fragment: `path=${encodedPath}&part=right${rootParam}`,
         });
-        const outputUri = toFileUri(resourceUri);
         const args = {
             base: baseUri,
             input1: { uri: leftUri, title: t('Side 1') },

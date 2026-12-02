@@ -16,7 +16,6 @@ import {
     getRevisionFromUri,
     getUriParams,
     isJjScheme,
-    toAbsoluteEditorUri,
     type Uri,
 } from './uri-utils';
 
@@ -48,17 +47,26 @@ export class DiffTabCleaner {
             const diffTabs = this.host.documents.getOpenDiffTabs?.() ?? [];
             if (workingCopyChanges?.length) {
                 const root = this.jj.workspaceRoot;
+                const platform = this.jj.system.platform;
+                const relativePath = (uri: Uri) => getRepoRelativePath(uri, root, platform);
+                const sideKey = (uri: Uri) => {
+                    // The display path can use a workspace symlink. Compare the file and revision it represents.
+                    const params = getUriParams(uri);
+                    params.delete('path');
+                    params.delete('relative');
+                    params.sort();
+                    return [uri.scheme, relativePath(uri), params.toString()];
+                };
+                const diffKey = (left: Uri, right: Uri) => JSON.stringify([sideKey(left), sideKey(right)]);
                 const affectedPaths = new Set<string>();
                 const expected = new Set<string>();
                 for (const entry of workingCopyChanges) {
-                    const { leftUri, rightUri } = createDiffUris(entry, '@', root);
-                    affectedPaths.add(getRepoRelativePath(rightUri, root));
+                    const { leftUri, rightUri } = createDiffUris(entry, '@', root, { platform });
+                    affectedPaths.add(relativePath(rightUri));
                     if (entry.status === 'renamed') {
-                        affectedPaths.add(getRepoRelativePath(leftUri, root));
+                        affectedPaths.add(relativePath(leftUri));
                     }
-                    expected.add(
-                        `${toAbsoluteEditorUri(leftUri).toString()}|${toAbsoluteEditorUri(rightUri).toString()}`,
-                    );
+                    expected.add(diffKey(leftUri, rightUri));
                 }
                 // A file can leave the SCM list while its live diff is still valid, such as after committing.
                 for (const tab of diffTabs) {
@@ -68,10 +76,8 @@ export class DiffTabCleaner {
                         this.belongsToRepo(tab.originalUri) &&
                         getUriParams(tab.originalUri).get('side') === 'left' &&
                         getRevisionFromUri(tab.originalUri) === '@' &&
-                        affectedPaths.has(getRepoRelativePath(tab.modifiedUri, root)) &&
-                        !expected.has(
-                            `${toAbsoluteEditorUri(tab.originalUri).toString()}|${toAbsoluteEditorUri(tab.modifiedUri).toString()}`,
-                        )
+                        affectedPaths.has(relativePath(tab.modifiedUri)) &&
+                        !expected.has(diffKey(tab.originalUri, tab.modifiedUri))
                     ) {
                         await tab.close();
                     }

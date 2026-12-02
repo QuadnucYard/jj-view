@@ -33,6 +33,11 @@ export interface JjResourceState {
     status?: JjStatusEntry['status'];
 }
 
+export function formatScmDiffTitle(filePath: string, revision: string, workingCopyChangeId?: string): string {
+    const label = isWorkingCopyRevision(revision, workingCopyChangeId) ? t('Working Copy') : revision;
+    return `${filePath} (${label})`;
+}
+
 export function createJjResourceState(
     entry: JjStatusEntry,
     revision: string,
@@ -51,7 +56,6 @@ export function createJjResourceState(
         platform?: HostPlatform | string;
     } = {},
 ): JjResourceState {
-    const isCurrentWorkingCopy = isWorkingCopyRevision(revision, options.workingCopyChangeId);
     const { leftUri, rightUri, resourceUri: diffResourceUri } = createDiffUris(entry, revision, root, options);
     const resourceUri = options.resourceUri ?? diffResourceUri;
     const canonicalPath = normalizeRepoSeparators(entry.path, options.platform);
@@ -59,7 +63,7 @@ export function createJjResourceState(
     const openDiffOnClick = options.openDiffOnClick ?? true;
     const isDeleted = entry.status === 'deleted';
 
-    const diffTitle = `${canonicalPath} (${isCurrentWorkingCopy ? t('Working Copy') : revision})`;
+    const diffTitle = formatScmDiffTitle(canonicalPath, revision, options.workingCopyChangeId);
 
     const diffCommand: ResourceCommand = {
         command: 'vscode.diff',
@@ -86,6 +90,7 @@ export function createJjResourceState(
 
     flags.push(ScmContextValue.ResourceAllowRestore);
 
+    const isCurrentWorkingCopy = isWorkingCopyRevision(revision, options.workingCopyChangeId);
     const isMutableCommit = options.mutableCommit ?? (isCurrentWorkingCopy || Boolean(options.editable));
 
     if (entry.conflicted && options.inConflictGroup) {

@@ -3,6 +3,8 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import os from 'node:os';
+import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import type * as vscode from 'vscode';
 import { CodeForgeRegistry } from '../core/code-forge-registry';
@@ -11,6 +13,7 @@ import { JjRepositoryManager } from '../core/jj-repository-manager';
 import { getFsPathFromUri, Uri } from '../core/uri-utils';
 import { VsCodeMergeContentProvider } from '../vscode/providers/vscode-merge-provider';
 import { FakeHostEnvironment } from './fake-host-environment';
+import { ScopedSymlink, ScopedTempDir } from './scoped-helpers';
 import { buildGraph, TestRepo } from './test-repo';
 import { createMock, createMockLogOutputChannel } from './test-utils';
 
@@ -40,10 +43,17 @@ async function buildConflicts(repo: TestRepo, filenames = ['conflict.txt']) {
     ]);
 }
 
-async function openConflict(repo: TestRepo, provider: VsCodeMergeContentProvider, filename: string, dirty: boolean) {
+async function openConflict(
+    repo: TestRepo,
+    provider: VsCodeMergeContentProvider,
+    filename: string,
+    dirty: boolean,
+    outputRoot = repo.path,
+) {
     const file = Uri.joinPath(Uri.file(repo.path), filename);
+    const outputUri = Uri.joinPath(Uri.file(outputRoot), filename);
     const uris = ['base', 'left', 'right'].map((part) =>
-        file.with({
+        outputUri.with({
             scheme: 'jj-merge-output',
             fragment: new URLSearchParams({ path: file.fsPath, part }).toString(),
         }),
@@ -52,7 +62,11 @@ async function openConflict(repo: TestRepo, provider: VsCodeMergeContentProvider
         const content = await provider.provideTextDocumentContent(uri);
         documents.push(createMock<vscode.TextDocument>({ uri, getText: () => content }));
     }
-    const output = createMock<vscode.TextDocument>({ uri: file, isDirty: dirty, getText: () => 'my resolution\n' });
+    const output = createMock<vscode.TextDocument>({
+        uri: outputUri,
+        isDirty: dirty,
+        getText: () => 'my resolution\n',
+    });
     documents.push(output);
     return { uris, output };
 }
@@ -130,6 +144,25 @@ describe('VsCodeMergeContentProvider', () => {
             expect(warning).not.toHaveBeenCalled();
         }
         expect(output.getText()).toBe('my resolution\n');
+    });
+
+    test('protects a dirty merge result opened through a workspace symlink', async () => {
+        using parent = new ScopedTempDir(path.join(os.tmpdir(), 'jj-view-merge-workspace-'));
+        using alias = new ScopedSymlink(
+            path.join(parent.path, 'linked-repo'),
+            repo.path,
+            process.platform === 'win32' ? 'junction' : 'dir',
+        );
+        const nodes = await buildConflicts(repo);
+        repo.edit(nodes.first.changeId);
+        const { uris } = await openConflict(repo, provider, 'conflict.txt', true, alias.linkPath);
+        showWarningMessage.mockResolvedValue(undefined);
+
+        repo.edit(nodes.second.changeId);
+        await provider.refresh(['conflict.txt'], repo.path);
+
+        expect(showWarningMessage).toHaveBeenCalledOnce();
+        expect(await provider.provideTextDocumentContent(uris[1])).toBe('left\n');
     });
 
     test.each([false, true])('handles approval during capture with changed conflict=%s', async (changedConflict) => {

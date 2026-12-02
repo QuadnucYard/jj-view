@@ -286,7 +286,7 @@ describe('VsCodeScmProvider Unit Tests', () => {
             throw new Error('Expected ancestorState and wcState to be defined');
         }
 
-        expect(ancestorState.resourceUri.scheme).toBe('jj-edit');
+        expect(ancestorState.resourceUri.scheme).toBe('jj-scm');
         expect(ancestorState.resourceUri.path).toBe('/packages/core/src/ancestor.ts');
         expect(ancestorState.resourceUri.path).not.toContain(path.basename(testRepo.path));
 

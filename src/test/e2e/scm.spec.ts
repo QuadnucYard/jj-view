@@ -4,9 +4,11 @@
  */
 
 import * as fs from 'node:fs';
+import * as os from 'node:os';
 import * as path from 'node:path';
 import { expect, type Locator } from '@playwright/test';
-import { buildGraph, ROOT_ID, TestRepo } from '../test-repo';
+import { ScopedSymlink, ScopedTempDir } from '../scoped-helpers';
+import { buildGraph, ROOT_ID, ScopedTestRepo, TestRepo } from '../test-repo';
 import {
     clickContextMenuItem,
     clickScmAction,
@@ -30,6 +32,109 @@ import {
 } from './e2e-helpers';
 
 test.describe('SCM Pane E2E', () => {
+    test('opens workspace-relative SCM tabs across repositories and workspace symlinks', async ({
+        vscode,
+    }, testInfo) => {
+        using workspace = new ScopedTempDir(path.join(os.tmpdir(), 'jj-view-scm-workspace-'));
+        await using first = new ScopedTestRepo();
+        await using second = new ScopedTestRepo();
+        using alias = new ScopedSymlink(
+            path.join(workspace.path, 'linked-repo'),
+            second.path,
+            process.platform === 'win32' ? 'junction' : 'dir',
+        );
+        const file = 'src/shared.txt';
+        const folders = [
+            { path: first.path, repo: first, description: 'first repository edit' },
+            { path: alias.linkPath, repo: second, description: 'linked repository edit' },
+        ];
+        for (const { repo, description } of folders) {
+            repo.init();
+            await buildGraph(repo, [
+                { label: 'base', files: { [file]: 'base content\n' } },
+                {
+                    label: 'wc',
+                    parents: ['base'],
+                    description,
+                    files: { [file]: description },
+                    isCurrentWorkingCopy: true,
+                },
+            ]);
+        }
+        const workspaceFile = testInfo.outputPath('scm.code-workspace');
+        fs.mkdirSync(path.dirname(workspaceFile), { recursive: true });
+        fs.writeFileSync(workspaceFile, JSON.stringify({ folders: folders.map(({ path }) => ({ path })) }));
+        const { page } = await vscode.openWorkspace({ path: workspaceFile }, { 'jj-view.openDiffOnClick': true });
+        await focusSCM(page);
+        const clickRow = (description: string) =>
+            page
+                .getByRole('treeitem', { name: new RegExp(`^Working Copy:.*${description}`) })
+                .locator('xpath=following-sibling::div[@role="treeitem"][1]')
+                .filter({ hasText: 'shared.txt' })
+                .click();
+        const refresh = (filePath: string) =>
+            vscode.evaluate(async (vscode, _api, target: unknown) => {
+                if (typeof target === 'string') {
+                    await vscode.commands.executeCommand('jj-view.refresh', vscode.Uri.file(target));
+                }
+            }, filePath);
+
+        for (const folder of folders) {
+            await clickRow(folder.description);
+            const expectedFile = path.join(folder.path, file);
+            const title = `${path.basename(folder.path)}/${file} (Working Copy)`;
+            const activeDiff = () =>
+                vscode.evaluate((vscode, _api, filePath: unknown) => {
+                    const tab = vscode.window.tabGroups.activeTabGroup.activeTab;
+                    if (typeof filePath !== 'string' || !(tab?.input instanceof vscode.TabInputTextDiff)) {
+                        return undefined;
+                    }
+                    const expected = vscode.Uri.file(filePath).toString();
+                    const originalFile = tab.input.original.with({ scheme: 'file', query: '', fragment: '' });
+                    return {
+                        label: tab.label,
+                        originalUsesWorkspacePath: originalFile.toString() === expected,
+                        modifiedUsesWorkspacePath: tab.input.modified.toString() === expected,
+                        content: vscode.window.activeTextEditor?.document.getText(),
+                    };
+                }, expectedFile);
+            const expectedDiff = {
+                label: title,
+                originalUsesWorkspacePath: true,
+                modifiedUsesWorkspacePath: true,
+                content: folder.description,
+            };
+            await expect.poll(activeDiff).toEqual(expectedDiff);
+            await expect(page.locator('.monaco-diff-editor .editor.original').filter({ visible: true })).toContainText(
+                'base content',
+            );
+            await refresh(expectedFile);
+            await expect.poll(activeDiff).toEqual(expectedDiff);
+            await vscode.executeCommand('workbench.action.closeAllEditors');
+        }
+
+        await vscode.evaluate(async (vscode) => {
+            await vscode.workspace
+                .getConfiguration('jj-view')
+                .update('openDiffOnClick', false, vscode.ConfigurationTarget.Global);
+        });
+        const linkedFile = path.join(alias.linkPath, file);
+        await refresh(linkedFile);
+        await clickRow(folders[1].description);
+        await expect
+            .poll(() =>
+                vscode.evaluate((vscode, _api, filePath: unknown) => {
+                    const tab = vscode.window.tabGroups.activeTabGroup.activeTab;
+                    return (
+                        typeof filePath === 'string' &&
+                        tab?.input instanceof vscode.TabInputText &&
+                        tab.input.uri.toString() === vscode.Uri.file(filePath).toString()
+                    );
+                }, linkedFile),
+            )
+            .toBe(true);
+    });
+
     test('Switch Workspace in SCM shows only the selected workspace and preserves drafts', async ({
         vscode,
     }, testInfo) => {

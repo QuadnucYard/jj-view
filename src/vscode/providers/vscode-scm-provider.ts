@@ -14,9 +14,14 @@ import type { JjService } from '../../core/jj-service';
 import type { JjStatusEntry } from '../../core/jj-types';
 import { t } from '../../core/l10n';
 import { ScmModel, type ScmSnapshot } from '../../core/scm-model';
-import { createJjResourceState, type JjResourceState } from '../../core/scm-resource-state';
-import { getFsPathFromUri, getRepoRelativePath, toAbsoluteEditorUri, Uri } from '../../core/uri-utils';
+import { createJjResourceState, formatScmDiffTitle, type JjResourceState } from '../../core/scm-resource-state';
+import { getRepoRelativePath, toAbsoluteEditorUri, Uri } from '../../core/uri-utils';
 import type { LoggerChannel } from '../../utils/output-channel';
+import {
+    createWorkspaceEditorPathResolver,
+    getWorkspaceRelativeEditorPath,
+    withEditorFilePath,
+} from '../workspace-editor-path';
 import { VsCodeDecorationProvider } from './vscode-decoration-provider';
 import type { VsCodeEditFsProvider } from './vscode-edit-fs-provider';
 import type { VsCodeViewFsProvider } from './vscode-view-fs-provider';
@@ -31,6 +36,7 @@ export class VsCodeScmProvider implements vscode.Disposable {
     private readonly _conflictGroup: vscode.SourceControlResourceGroup;
     private _lastKnownDescription = '';
     private _lastKnownChangeId = '';
+    private _snapshotRender = 0;
     private readonly _diffTabCleaner: DiffTabCleaner;
 
     public readonly scmModel: ScmModel;
@@ -136,6 +142,11 @@ export class VsCodeScmProvider implements vscode.Disposable {
             this.scmModel.onDidChangeSnapshot(async (snapshot) => {
                 await this.renderSnapshot(snapshot);
             }),
+            vscode.workspace.onDidChangeWorkspaceFolders(() => {
+                if (this.scmModel.snapshot) {
+                    void this.renderSnapshot(this.scmModel.snapshot);
+                }
+            }),
         );
 
         const configChangeSub = this.repo.host.config.onDidChangeConfiguration?.((e) => {
@@ -183,6 +194,11 @@ export class VsCodeScmProvider implements vscode.Disposable {
         if (this._disposed) {
             return;
         }
+        const render = ++this._snapshotRender;
+        const resolveEditorPath = await createWorkspaceEditorPathResolver();
+        if (this._disposed || render !== this._snapshotRender) {
+            return;
+        }
 
         const openDiffOnClick = this.repo.host.config.get<boolean>('openDiffOnClick', true) ?? true;
         const editableMutableDiffs = this.repo.host.config.get<boolean>('editableMutableDiffs', true) ?? true;
@@ -212,6 +228,9 @@ export class VsCodeScmProvider implements vscode.Disposable {
             await this.repo.host.commands.setContextKey(JjContextKey.ParentMutable, snapshot.parentMutable);
             await this.repo.host.commands.setContextKey(JjContextKey.HasChild, snapshot.hasChild);
         }
+        if (this._disposed || render !== this._snapshotRender) {
+            return;
+        }
 
         const decorationMap = new Map<string, JjStatusEntry>();
 
@@ -222,7 +241,7 @@ export class VsCodeScmProvider implements vscode.Disposable {
 
         const platform = this.jj.system.platform;
         this._workingCopyGroup.resourceStates = snapshot.workingCopyChanges.map((c) => {
-            const state = this.toResourceState(c, currentEntry?.change_id || '@', {
+            const state = this.toResourceState(c, currentEntry?.change_id || '@', resolveEditorPath, {
                 squashable: snapshot.parentMutable,
                 multipleAncestors: snapshot.ancestors.length > 1,
                 openDiffOnClick,
@@ -236,7 +255,7 @@ export class VsCodeScmProvider implements vscode.Disposable {
 
         this._conflictGroup.resourceStates = snapshot.conflictedPaths.map((cPath) => {
             const entry: JjStatusEntry = { path: cPath, status: 'modified', conflicted: true };
-            const state = this.toResourceState(entry, currentEntry?.change_id || '@', {
+            const state = this.toResourceState(entry, currentEntry?.change_id || '@', resolveEditorPath, {
                 openDiffOnClick,
                 inConflictGroup: true,
                 mutableCommit: !(currentEntry?.is_immutable ?? false),
@@ -269,7 +288,7 @@ export class VsCodeScmProvider implements vscode.Disposable {
 
             const remainingAncestors = snapshot.ancestors.length - 1 - i;
             group.resourceStates = ancestor.changes.map((c: JjStatusEntry) => {
-                const state = this.toResourceState(c, ancestor.entry.change_id, {
+                const state = this.toResourceState(c, ancestor.entry.change_id, resolveEditorPath, {
                     editable: ancestor.isMutable && editableMutableDiffs,
                     squashable: ancestor.canSquash,
                     multipleAncestors: remainingAncestors > 0,
@@ -300,36 +319,38 @@ export class VsCodeScmProvider implements vscode.Disposable {
 
     private toResourceState(
         entry: JjStatusEntry,
-        revision = '@',
-        options: Parameters<typeof createJjResourceState>[3] = {},
+        revision: string,
+        resolveEditorPath: (uri: Uri) => Uri,
+        options: Parameters<typeof createJjResourceState>[3],
     ): JjResourceState {
         // SCM identities live under a virtual root. VS Code's tree auto-reveal compares
         // paths without checking schemes or revisions; disk/editor URIs must therefore
         // resolve outside this tree while SCM entries retain normal relative file labels.
         const root = this.jj.workspaceRoot;
         const resourceUri = Uri.joinPath(this._scmRootUri, entry.path).with({
-            fragment: new URLSearchParams({ root, 'jj-revision': revision }).toString(),
+            fragment: new URLSearchParams({ root, 'jj-revision': revision, relative: '1' }).toString(),
         });
+        const workingCopyChangeId = this.scmModel.currentEntry?.change_id;
         const state = createJjResourceState(entry, revision, root, {
             ...options,
             resourceUri,
-            workingCopyChangeId: this.scmModel.currentEntry?.change_id,
+            workingCopyChangeId,
             platform: this.jj.system.platform,
         });
-        // Relative virtual editor paths also collide with SCM tree keys. Use the
-        // physical absolute path for every diff side, including deleted files.
-        const leftUri = state.leftUri ? toAbsoluteEditorUri(state.leftUri) : undefined;
-        const rightUri = state.rightUri ? toAbsoluteEditorUri(state.rightUri) : undefined;
-        const editorState = {
+        const leftUri = state.leftUri && resolveEditorPath(state.leftUri);
+        const rightUri = state.rightUri && resolveEditorPath(state.rightUri);
+        const workspacePath = rightUri && getWorkspaceRelativeEditorPath(rightUri);
+        const diffTitle = workspacePath
+            ? formatScmDiffTitle(workspacePath, revision, workingCopyChangeId)
+            : state.diffTitle;
+        return {
             ...state,
             leftUri,
             rightUri,
-        };
-        return {
-            ...editorState,
+            diffTitle,
             command:
                 state.command?.command === 'vscode.diff'
-                    ? { ...state.command, arguments: [leftUri, rightUri, state.diffTitle] }
+                    ? { ...state.command, arguments: [leftUri, rightUri, diffTitle] }
                     : state.command,
         };
     }
@@ -345,8 +366,9 @@ export class VsCodeScmProvider implements vscode.Disposable {
             return undefined;
         }
         const platform = this.jj.system.platform;
-        if (getFsPathFromUri(originalUri, platform) === getFsPathFromUri(uri, platform)) {
-            return originalUri.with({ authority: uri.authority, path: uri.path });
+        const root = this.jj.workspaceRoot;
+        if (getRepoRelativePath(originalUri, root, platform) === getRepoRelativePath(uri, root, platform)) {
+            return withEditorFilePath(originalUri, uri);
         }
         return toAbsoluteEditorUri(originalUri);
     }

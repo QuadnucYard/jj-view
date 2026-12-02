@@ -7,7 +7,7 @@ import path from 'pathe';
 import * as vscode from 'vscode';
 import type { JjMergeService } from '../../core/jj-merge-service';
 import { t } from '../../core/l10n';
-import { getFsPathFromUri, type Uri } from '../../core/uri-utils';
+import { getFsPathFromUri, getRepoRelativePath, Uri } from '../../core/uri-utils';
 import { getErrorMessage } from '../../utils/error-utils';
 
 /**
@@ -145,11 +145,14 @@ export class VsCodeMergeContentProvider implements vscode.TextDocumentContentPro
                 this.warned.delete(file);
                 this.pending.delete(file);
             };
-            const result = vscode.workspace.textDocuments.find(
+            const relativeFile = getRepoRelativePath(Uri.file(file), root);
+            const isResultDirty = vscode.workspace.textDocuments.some(
                 (document) =>
-                    document.uri.scheme === 'file' && path.normalize(document.uri.fsPath) === path.normalize(file),
+                    document.isDirty &&
+                    document.uri.scheme === 'file' &&
+                    getRepoRelativePath(document.uri, root) === relativeFile,
             );
-            if (!result?.isDirty) {
+            if (!isResultDirty) {
                 publish();
                 continue;
             }
