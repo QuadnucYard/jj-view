@@ -2,8 +2,10 @@
  * Copyright 2026 Google LLC
  * SPDX-License-Identifier: Apache-2.0
  */
+
 import type { CommandContext } from '../host/command-context';
 import { showJjError } from '../host/ui-helpers';
+import { t } from '../l10n';
 import type { RefPillPayload } from './ref-pill-payload';
 
 export async function forgetRefCommand(ctx: CommandContext, payload?: RefPillPayload): Promise<void> {
@@ -14,7 +16,7 @@ export async function forgetRefCommand(ctx: CommandContext, payload?: RefPillPay
 
     try {
         const { jj } = ctx.repo;
-        await ctx.host.ui.withProgress(`Forgetting ${kind} "${name}"...`, async () => {
+        await ctx.host.ui.withProgress(t('Forgetting {0} "{1}"...', kind, name), async () => {
             if (kind === 'bookmark') {
                 await jj.forgetBookmark(name);
             } else {

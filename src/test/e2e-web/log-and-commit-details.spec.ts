@@ -225,8 +225,8 @@ test.describe('Commit Details timestamps', () => {
 
         const commit = page.getByTestId('log-content').getByText('Add timestamp example', { exact: true });
         const people = page.getByTestId('commit-details-view').locator('.people-rows');
-        const authorRow = people.locator('.person-info').filter({ hasText: 'Author:' });
-        const committerRow = people.locator('.person-info').filter({ hasText: 'Committer:' });
+        const authorRow = people.locator('.person-info').filter({ hasText: '作者:' });
+        const committerRow = people.locator('.person-info').filter({ hasText: '提交者:' });
         const author = authorRow.locator('time');
         const committer = committerRow.locator('time');
         const authorDateTime = '2024年6月15日 GMT+8 15:08:09';

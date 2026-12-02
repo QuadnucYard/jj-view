@@ -3,16 +3,18 @@
   SPDX-License-Identifier: Apache-2.0
 -->
 <script lang="ts">
+import { getLocale } from '../../../l10n';
 import { getPersonDisplayStrings, type PersonInfoProps } from '../utils/person-utils';
 import { formatCommitTimestamp } from '../utils/time-utils';
 
 let { person, label, locale }: PersonInfoProps = $props();
 
-const relativeTimeFormatter = $derived(new Intl.RelativeTimeFormat(locale, { numeric: 'auto' }));
+const timestampLocale = $derived(locale ?? getLocale());
+const relativeTimeFormatter = $derived(new Intl.RelativeTimeFormat(timestampLocale, { numeric: 'auto' }));
 const displayStrings = $derived(
     person ? getPersonDisplayStrings(person, { formatter: relativeTimeFormatter, precision: 'fine' }) : null,
 );
-const timestamp = $derived(person ? formatCommitTimestamp(person.timestamp, locale) : '');
+const timestamp = $derived(person ? formatCommitTimestamp(person.timestamp, timestampLocale) : '');
 const relativeTime = $derived(displayStrings?.relTime === person?.timestamp ? undefined : displayStrings?.relTime);
 </script>
 

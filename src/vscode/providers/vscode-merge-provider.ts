@@ -6,6 +6,7 @@
 import path from 'pathe';
 import * as vscode from 'vscode';
 import type { JjMergeService } from '../../core/jj-merge-service';
+import { t } from '../../core/l10n';
 import { getFsPathFromUri, type Uri } from '../../core/uri-utils';
 import { getErrorMessage } from '../../utils/error-utils';
 
@@ -167,7 +168,10 @@ export class VsCodeMergeContentProvider implements vscode.TextDocumentContentPro
             this.warned.set(file, signature);
             void vscode.window
                 .showWarningMessage(
-                    `Conflict inputs for ${path.basename(file)} changed. Your unsaved resolution has been preserved.`,
+                    t(
+                        'Conflict inputs for {0} changed. Your unsaved resolution has been preserved.',
+                        path.basename(file),
+                    ),
                     'Refresh Merge Inputs',
                 )
                 .then((action) => {

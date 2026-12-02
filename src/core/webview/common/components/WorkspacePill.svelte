@@ -3,6 +3,7 @@
   SPDX-License-Identifier: Apache-2.0
 -->
 <script lang="ts">
+import { t } from '../../../l10n';
 import type { PillAge } from '../utils/pill-age';
 import BasePill from './BasePill.svelte';
 
@@ -50,7 +51,7 @@ let vscodeContext = $derived(
         style="--pill-accent: {accentColor}; background-color: {backgroundColor}; color: var(--pill-foreground, {accentColor}); border: {border}; {style}"
     >
         {#if stale}
-            <span class="codicon codicon-warning" role="img" aria-label="Stale workspace"></span>
+            <span class="codicon codicon-warning" role="img" aria-label={t('Stale workspace')}></span>
         {/if}
         <span class="pill-label">
             <span class="isolate-dir">{workspace}@</span>

@@ -4,6 +4,7 @@
  */
 
 import { describe, expect, it } from 'vitest';
+import { getLocale } from '../../core/l10n';
 import { getRelativeTimeString } from '../../core/webview/common/utils/time-utils';
 
 describe('time-utils tests', () => {
@@ -63,7 +64,7 @@ describe('time-utils tests', () => {
 
         it('returns string representation for future timestamps or invalid strings', () => {
             const futureTime = now + 10_000;
-            expect(getRelativeTimeString(futureTime, now)).toBe(new Date(futureTime).toLocaleString());
+            expect(getRelativeTimeString(futureTime, now)).toBe(new Date(futureTime).toLocaleString(getLocale()));
             expect(getRelativeTimeString('invalid-date', now)).toBe('invalid-date');
         });
     });

@@ -5,6 +5,7 @@
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import type { JjService } from '../core/jj-service';
+import { t } from '../core/l10n';
 import { getJjViewConfig, getWorkspaceConfig, updateJjViewConfig } from './config-utils';
 
 let hasRun = false;
@@ -47,10 +48,12 @@ export async function checkGitColocation(jj: JjService): Promise<void> {
         return;
     }
 
-    const disableAction = 'Prefer JJ Blame';
-    const ignoreAction = "Don't Show Again";
+    const disableAction = t('Prefer JJ Blame');
+    const ignoreAction = t("Don't Show Again");
     const result = await vscode.window.showInformationMessage(
-        'Colocated Jujutsu and Git repository detected. Git source control can stay enabled. JJ line blame yields while Git inline blame is enabled; prefer JJ blame to disable only Git inline blame in this workspace.',
+        t(
+            'Colocated Jujutsu and Git repository detected. Git source control can stay enabled. JJ line blame yields while Git inline blame is enabled; prefer JJ blame to disable only Git inline blame in this workspace.',
+        ),
         disableAction,
         ignoreAction,
     );

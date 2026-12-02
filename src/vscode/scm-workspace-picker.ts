@@ -6,6 +6,7 @@
 import { showJjError } from '../core/host/ui-helpers';
 import type { JjRepository } from '../core/jj-repository';
 import type { JjRepositoryManager } from '../core/jj-repository-manager';
+import { t } from '../core/l10n';
 import { ScmModel } from '../core/scm-model';
 import { Uri } from '../core/uri-utils';
 import { toError } from '../utils/error-utils';
@@ -46,7 +47,9 @@ export class ScmWorkspacePicker {
         } catch (error: unknown) {
             this.log.error('[SCM] Failed to restore workspace selection', toError(error));
             await this.manager.host.ui.showWarning(
-                'Could not restore the SCM workspace. Showing the opened workspace. Use Switch Workspace in SCM to retry.',
+                t(
+                    'Could not restore the SCM workspace. Showing the opened workspace. Use Switch Workspace in SCM to retry.',
+                ),
             );
         }
     }

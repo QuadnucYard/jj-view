@@ -8,6 +8,7 @@ import * as vscode from 'vscode';
 import { LogViewController } from '../../core/controllers/log-view-controller';
 import type { JjRepository } from '../../core/jj-repository';
 import type { JjRepositoryManager } from '../../core/jj-repository-manager';
+import { t } from '../../core/l10n';
 import type { Uri } from '../../core/uri-utils';
 import type { LoggerChannel } from '../../utils/output-channel';
 import { VsCodeHostEnvironment } from '../vscode-host-environment';
@@ -71,9 +72,9 @@ export class VsCodeLogWebviewProvider implements vscode.WebviewViewProvider, vsc
         if (this._view) {
             if (this.controller.repository) {
                 const folderName = path.basename(this.controller.repository.rootUri.fsPath);
-                this._view.title = `JJ Log (${folderName})`;
+                this._view.title = t('JJ Log ({0})', folderName);
             } else {
-                this._view.title = 'JJ Log';
+                this._view.title = t('JJ Log');
             }
         }
     }
@@ -135,7 +136,7 @@ export class VsCodeLogWebviewProvider implements vscode.WebviewViewProvider, vsc
             webview,
             extensionUri: this._extensionUri,
             scriptPath: ['dist', 'webview', 'index.js'],
-            title: 'JJ Log',
+            title: t('JJ Log'),
         });
     }
 

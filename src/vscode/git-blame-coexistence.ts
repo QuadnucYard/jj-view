@@ -2,8 +2,10 @@
  * Copyright 2026 Google LLC
  * SPDX-License-Identifier: Apache-2.0
  */
+
 import * as path from 'node:path';
 import * as vscode from 'vscode';
+import { t } from '../core/l10n';
 
 interface GitRepository {
     readonly rootUri: vscode.Uri;
@@ -118,7 +120,7 @@ export class GitBlameCoexistence implements vscode.Disposable {
 
 export async function preferJjBlame(storage: vscode.Memento): Promise<void> {
     if (!vscode.workspace.workspaceFolders?.length) {
-        await vscode.window.showInformationMessage('Open a workspace before configuring JJ blame.');
+        await vscode.window.showInformationMessage(t('Open a workspace before configuring JJ blame.'));
         return;
     }
     const config = vscode.workspace.getConfiguration('git');
@@ -127,7 +129,9 @@ export async function preferJjBlame(storage: vscode.Memento): Promise<void> {
     }
     const action = { title: 'Prefer JJ Blame' };
     const selected = await vscode.window.showInformationMessage(
-        'Disable Git inline blame throughout this workspace so JJ line blame can appear? Git source control and status-bar blame stay enabled.',
+        t(
+            'Disable Git inline blame throughout this workspace so JJ line blame can appear? Git source control and status-bar blame stay enabled.',
+        ),
         { modal: true },
         action,
     );

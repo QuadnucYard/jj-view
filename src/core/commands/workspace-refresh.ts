@@ -2,8 +2,10 @@
  * Copyright 2026 Google LLC
  * SPDX-License-Identifier: Apache-2.0
  */
+
 import type { CommandContext } from '../host/command-context';
 import { showJjError } from '../host/ui-helpers';
+import { t } from '../l10n';
 import { resolveWorkspaceName, type WorkspaceNamePayload } from './workspace-utils';
 
 export async function workspaceRefreshCommand(ctx: CommandContext, payload?: WorkspaceNamePayload): Promise<void> {
@@ -14,7 +16,7 @@ export async function workspaceRefreshCommand(ctx: CommandContext, payload?: Wor
             return;
         }
         const targetName = workspaceName;
-        await ctx.host.ui.withProgress(`Refreshing workspace "${workspaceName}"...`, async () => {
+        await ctx.host.ui.withProgress(t('Refreshing workspace "{0}"...', workspaceName), async () => {
             await ctx.repo.jj.workspaceRefresh(targetName);
             await ctx.repo.refresh({ reason: 'workspace refresh command' });
         });

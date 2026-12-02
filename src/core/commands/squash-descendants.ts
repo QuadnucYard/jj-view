@@ -2,14 +2,16 @@
  * Copyright 2026 Google LLC
  * SPDX-License-Identifier: Apache-2.0
  */
+
 import type { CommandContext } from '../host/command-context';
 import { showJjError } from '../host/ui-helpers';
+import { t } from '../l10n';
 import type { AbandonPayload } from './abandon';
 import { openSquashDescriptionEditor } from './squash-revision';
 
 export async function squashDescendantsCommand(ctx: CommandContext, payload?: AbandonPayload): Promise<void> {
     if ((payload?.revisions?.length ?? 0) > 1) {
-        await ctx.host.ui.showErrorMessage('Select a single revision to squash descendants into.');
+        await ctx.host.ui.showErrorMessage(t('Select a single revision to squash descendants into.'));
         return;
     }
     const revision =
@@ -25,18 +27,18 @@ export async function squashDescendantsCommand(ctx: CommandContext, payload?: Ab
         await ctx.repo.jj.snapshotWorkingCopy();
         const roots = await ctx.repo.jj.getLog({ revision: `(${revision})`, limit: 2, omitChanges: true });
         if (roots.length !== 1 || roots[0].is_immutable) {
-            await ctx.host.ui.showErrorMessage('Choose one mutable revision whose descendants are all mutable.');
+            await ctx.host.ui.showErrorMessage(t('Choose one mutable revision whose descendants are all mutable.'));
             return;
         }
         const root = roots[0];
         const descendantRevset = `(${root.commit_id}:: ~ ${root.commit_id}) & ::visible_heads()`;
         const descendants = await ctx.repo.jj.getLog({ revision: descendantRevset, omitChanges: true });
         if (descendants.some((entry) => entry.is_immutable)) {
-            await ctx.host.ui.showErrorMessage('Choose one mutable revision whose descendants are all mutable.');
+            await ctx.host.ui.showErrorMessage(t('Choose one mutable revision whose descendants are all mutable.'));
             return;
         }
         if (descendants.length === 0) {
-            await ctx.host.ui.showInformation(`No mutable descendants found for ${revision}.`);
+            await ctx.host.ui.showInformation(t('No mutable descendants found for {0}.', revision));
             return;
         }
         const lines = descendants

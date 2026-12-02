@@ -2,8 +2,10 @@
  * Copyright 2026 Google LLC
  * SPDX-License-Identifier: Apache-2.0
  */
+
 import type { CommandContext } from '../host/command-context';
 import { showJjError } from '../host/ui-helpers';
+import { t } from '../l10n';
 import type { RefPillPayload } from './ref-pill-payload';
 
 export async function renameBookmarkCommand(ctx: CommandContext, payload?: RefPillPayload): Promise<void> {
@@ -14,7 +16,7 @@ export async function renameBookmarkCommand(ctx: CommandContext, payload?: RefPi
 
     try {
         const { jj } = ctx.repo;
-        const bookmarks = await ctx.host.ui.withProgress('Fetching bookmarks...', () => jj.getBookmarks());
+        const bookmarks = await ctx.host.ui.withProgress(t('Fetching bookmarks...'), () => jj.getBookmarks());
         const localNames = new Set(bookmarks.filter((bookmark) => !bookmark.remote).map((bookmark) => bookmark.name));
         const value = await ctx.host.ui.showInputBox({
             prompt: `Rename bookmark "${name}"`,
@@ -39,7 +41,7 @@ export async function renameBookmarkCommand(ctx: CommandContext, payload?: RefPi
             return;
         }
 
-        await ctx.host.ui.withProgress(`Renaming bookmark "${name}"...`, () => jj.renameBookmark(name, newName));
+        await ctx.host.ui.withProgress(t('Renaming bookmark "{0}"...', name), () => jj.renameBookmark(name, newName));
         await ctx.repo.refresh({ reason: 'after bookmark rename' });
         await ctx.host.commands.executeCommand('jj-view.refreshGraph');
     } catch (e: unknown) {

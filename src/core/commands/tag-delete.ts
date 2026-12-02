@@ -2,8 +2,10 @@
  * Copyright 2026 Google LLC
  * SPDX-License-Identifier: Apache-2.0
  */
+
 import type { CommandContext } from '../host/command-context';
 import { showJjError } from '../host/ui-helpers';
+import { t } from '../l10n';
 
 export interface DeleteTagPayload {
     tagName?: string;
@@ -18,11 +20,11 @@ export async function deleteTagCommand(ctx: CommandContext, payload?: DeleteTagP
 
     if (!tagName) {
         try {
-            const tags = await ctx.host.ui.withProgress('Fetching tags...', () => ctx.repo.jj.getTags());
+            const tags = await ctx.host.ui.withProgress(t('Fetching tags...'), () => ctx.repo.jj.getTags());
             const items = tags.filter((tag) => !tag.remote).map((tag) => ({ label: tag.name, value: tag.name }));
 
             if (items.length === 0) {
-                await ctx.host.ui.showInformation('No tags to delete.');
+                await ctx.host.ui.showInformation(t('No tags to delete.'));
                 return;
             }
 
@@ -39,10 +41,10 @@ export async function deleteTagCommand(ctx: CommandContext, payload?: DeleteTagP
     }
 
     try {
-        await ctx.host.ui.withProgress(`Deleting tag "${tagName}"...`, () => ctx.repo.jj.deleteTag(tagName));
+        await ctx.host.ui.withProgress(t('Deleting tag "{0}"...', tagName), () => ctx.repo.jj.deleteTag(tagName));
         await ctx.repo.refresh({ reason: 'after tag delete' });
         await ctx.host.commands.executeCommand('jj-view.refreshGraph');
-        await ctx.host.ui.showInformation(`Deleted tag "${tagName}".`);
+        await ctx.host.ui.showInformation(t('Deleted tag "{0}".', tagName));
     } catch (e: unknown) {
         await showJjError(ctx.host.ui, e, 'Failed to delete tag', ctx.repo.jj, ctx.log);
     }

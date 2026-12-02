@@ -5,6 +5,7 @@
 <script lang="ts">
 import type { LogViewHostToWebviewMessage } from '../../../host/ipc/log-view-schemas';
 import type { JjWorkspace } from '../../../jj-types';
+import { t } from '../../../l10n';
 
 type FocusState = Extract<LogViewHostToWebviewMessage, { type: 'repositoryFocus' }>['payload'];
 let {
@@ -29,9 +30,9 @@ let {
 const activeWorkspace = $derived(workspaces.find((workspace) => workspace.name === workspaceName));
 </script>
 
-<div class="repository-toolbar" role="group" aria-label="Graph repository controls">
+<div class="repository-toolbar" role="group" aria-label={t('Graph repository controls')}>
     {#if state.repositories.length > 1}
-        <select aria-label="Graph repository" title={state.focusedPath ?? 'Choose a repository'}
+        <select aria-label={t('Graph repository')} title={state.focusedPath ?? 'Choose a repository'}
             value={state.focusedPath ?? ''} onchange={(event) => onShowRepository(event.currentTarget.value)}>
             {#if !state.focusedPath}<option value="" disabled>Choose a repository</option>{/if}
             {#each state.repositories as repo (repo.path)}
@@ -44,7 +45,7 @@ const activeWorkspace = $derived(workspaces.find((workspace) => workspace.name =
     {#if state.focusedPath && workspaces.length > 0}
         <span class="location-separator" aria-hidden="true">/</span>
         {#if workspaces.length > 1}
-            <select aria-label="Graph workspace" title={activeWorkspace?.path ?? 'Choose a workspace'}
+            <select aria-label={t('Graph workspace')} title={activeWorkspace?.path ?? 'Choose a workspace'}
                 value={workspaceName ?? ''} onchange={(event) => {
                     const name = event.currentTarget.value;
                     event.currentTarget.value = workspaceName ?? '';
@@ -60,13 +61,13 @@ const activeWorkspace = $derived(workspaces.find((workspace) => workspace.name =
         {/if}
     {/if}
     <div class="toolbar-actions">
-        <button type="button" aria-label="Follow Editor" aria-pressed={state.followEditor}
-            title="Switch graph repositories when the active editor belongs to another repository"
+        <button type="button" aria-label={t('Follow Editor')} aria-pressed={state.followEditor}
+            title={t('Switch graph repositories when the active editor belongs to another repository')}
             onclick={() => onSetFollowEditor(!state.followEditor)}>
             <span class="codicon codicon-link" aria-hidden="true"></span>
         </button>
-        <button type="button" aria-label="Show Git commit IDs" aria-pressed={graphShowCommitId}
-            title="Show short Git commit IDs beside change IDs"
+        <button type="button" aria-label={t('Show Git commit IDs')} aria-pressed={graphShowCommitId}
+            title={t('Show short Git commit IDs beside change IDs')}
             onclick={() => onSetGraphShowCommitId(!graphShowCommitId)}>
             <span class="codicon codicon-git-commit" aria-hidden="true"></span>
         </button>

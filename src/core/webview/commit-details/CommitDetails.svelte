@@ -14,6 +14,7 @@ import {
 } from '../../host/ipc/commit-details-schemas';
 import type { CodeForgeChangeInfo } from '../../jj-schemas';
 import type { JjBookmark, JjStatusEntry, JjTag } from '../../jj-types';
+import { t } from '../../l10n';
 import { BasePill, BookmarkPill, PersonInfo, TagPill } from '../common/components';
 import { getRefBadges } from '../common/utils/ref-badges';
 import { useRpcReceiver } from '../transport/bridge.svelte';
@@ -748,6 +749,23 @@ function handleWindowKeydown(e: KeyboardEvent): void {
         }
     }
 }
+
+function getFileStatusLabel(status: JjStatusEntry['status']): string {
+    switch (status) {
+        case 'added':
+            return t('added');
+        case 'modified':
+            return t('modified');
+        case 'deleted':
+            return t('deleted');
+        case 'renamed':
+            return t('renamed');
+        case 'copied':
+            return t('copied');
+        default:
+            return status;
+    }
+}
 </script>
 
 <svelte:window onkeydown={handleWindowKeydown} />
@@ -759,25 +777,25 @@ function handleWindowKeydown(e: KeyboardEvent): void {
             {#if isImmutable}
                 <BasePill
                     className="badge-immutable"
-                    title="This commit cannot be modified"
+                    title={t('This commit cannot be modified')}
                 >
-                    <span class="pill-label">Immutable</span>
+                    <span class="pill-label">{t('Immutable')}</span>
                 </BasePill>
             {/if}
             {#if isEmpty}
                 <BasePill
                     className="badge-empty"
-                    title="This commit has no file changes"
+                    title={t('This commit has no file changes')}
                 >
-                    <span class="pill-label">Empty</span>
+                    <span class="pill-label">{t('Empty')}</span>
                 </BasePill>
             {/if}
             {#if isConflict}
                 <BasePill
                     className="badge-conflicted"
-                    title="This commit has unresolved conflicts"
+                    title={t('This commit has unresolved conflicts')}
                 >
-                    <span class="pill-label">Conflicted</span>
+                    <span class="pill-label">{t('Conflicted')}</span>
                 </BasePill>
             {/if}
             {#each getRefBadges(bookmarks) as badge (JSON.stringify([badge.ref.name, badge.ref.remote ?? null]))}
@@ -797,8 +815,8 @@ function handleWindowKeydown(e: KeyboardEvent): void {
                             ? unuploadedFilePaths.length === 0 && !descriptionModifiedFromRemote
                             : codeForgeChange.contentSynced === true) &&
                         (codeForgeChange.parentSynced === false || codeForgeChange.contentSynced === true)
-                            ? `Parent differs from ${codeForgeChange.displayLabel}`
-                            : `Local changes differ from ${codeForgeChange.displayLabel}`}
+                            ? t('Parent differs from {0}', codeForgeChange.displayLabel)
+                            : t('Local changes differ from {0}', codeForgeChange.displayLabel)}
                     </span>
                 </div>
                 {#if onCompareWithUploaded && codeForgeChange.currentRevision && ((unuploadedFilePaths?.length ?? 0) > 0 || descriptionModifiedFromRemote)}
@@ -806,11 +824,11 @@ function handleWindowKeydown(e: KeyboardEvent): void {
                         type="button"
                         class="banner-action-button"
                         onclick={onCompareWithUploaded}
-                        title={`Compare local changes with uploaded revision (${codeForgeChange.displayLabel})`}
-                        aria-label={`Compare local changes with uploaded revision (${codeForgeChange.displayLabel})`}
+                        title={t('Compare local changes with uploaded revision ({0})', codeForgeChange.displayLabel)}
+                        aria-label={t('Compare local changes with uploaded revision ({0})', codeForgeChange.displayLabel)}
                     >
                         <span class="codicon codicon-diff" aria-hidden="true"></span>
-                        Compare
+                        {t('Compare')}
                     </button>
                 {/if}
             </div>
@@ -819,7 +837,7 @@ function handleWindowKeydown(e: KeyboardEvent): void {
         <div class="metadata-section">
             <div class="id-chips-row">
                 <div class="id-row">
-                    <span class="id-label">Change:</span>
+                    <span class="id-label">{t('Change:')}</span>
                     <span
                         class="id-value"
                         class:immutable={isImmutable}
@@ -832,7 +850,7 @@ function handleWindowKeydown(e: KeyboardEvent): void {
                         type="button"
                         class="copy-button"
                         onclick={() => copyToClipboard(changeId, 'change')}
-                        title="Copy Change ID"
+                        title={t('Copy Change ID')}
                     >
                         <span class="codicon {copiedId === 'change' ? 'codicon-check copied-icon' : 'codicon-copy'}"></span>
                     </button>
@@ -840,8 +858,8 @@ function handleWindowKeydown(e: KeyboardEvent): void {
                         <button
                             type="button"
                             class="refresh-button"
-                            title="Refresh change details"
-                            aria-label="Refresh change details"
+                            title={t('Refresh change details')}
+                            aria-label={t('Refresh change details')}
                             onclick={onRefresh}
                             disabled={isRefreshing}
                         >
@@ -850,7 +868,7 @@ function handleWindowKeydown(e: KeyboardEvent): void {
                     {/if}
                 </div>
                 <div class="id-row">
-                    <span class="id-label">Commit:</span>
+                    <span class="id-label">{t('Commit:')}</span>
                     <span class="id-value" title={commitId}>
                         {commitId.substring(0, 12)}
                     </span>
@@ -858,7 +876,7 @@ function handleWindowKeydown(e: KeyboardEvent): void {
                         type="button"
                         class="copy-button"
                         onclick={() => copyToClipboard(commitId, 'commit')}
-                        title="Copy Commit ID"
+                        title={t('Copy Commit ID')}
                     >
                         <span class="codicon {copiedId === 'commit' ? 'codicon-check copied-icon' : 'codicon-copy'}"></span>
                     </button>
@@ -867,8 +885,8 @@ function handleWindowKeydown(e: KeyboardEvent): void {
 
             {#if author || committer}
                 <div class="people-rows">
-                    <PersonInfo person={author} label="Author" locale={timestampLocale} />
-                    <PersonInfo person={committer} label="Committer" locale={timestampLocale} />
+                    <PersonInfo person={author} label={t('Author')} locale={timestampLocale} />
+                    <PersonInfo person={committer} label={t('Committer')} locale={timestampLocale} />
                 </div>
             {/if}
         </div>
@@ -882,14 +900,14 @@ function handleWindowKeydown(e: KeyboardEvent): void {
         <div class="section-header" bind:clientHeight={editorHeaderHeight}>
             <div class="section-title-group">
                 <label for="commit-message" class="section-title">
-                    Message
+                    {t('Message')}
                 </label>
-                <span class="ruler-indicator" title="Configured rulers for title / body width">
+                <span class="ruler-indicator" title={t('Configured rulers for title / body width')}>
                     {titleWidthRuler}/{bodyWidthRuler} ch
                 </span>
                 <a
                     href="command:workbench.action.openSettings?%5B%22jj-view.commit%22%5D"
-                    title="Configure width rulers"
+                    title={t('Configure width rulers')}
                     class="settings-icon-btn"
                 >
                     <span class="codicon codicon-settings-gear"></span>
@@ -899,11 +917,11 @@ function handleWindowKeydown(e: KeyboardEvent): void {
                         type="button"
                         class="diff-badge-button"
                         onclick={onCompareWithUploaded}
-                        title="Commit message has changed since upload. Click to compare."
-                        aria-label="Commit message modified since upload. Click to compare."
+                        title={t('Commit message has changed since upload. Click to compare.')}
+                        aria-label={t('Commit message modified since upload. Click to compare.')}
                     >
                         <span class="codicon codicon-diff" aria-hidden="true"></span>
-                        Modified since upload
+                        {t('Modified since upload')}
                     </button>
                 {/if}
             </div>
@@ -912,28 +930,28 @@ function handleWindowKeydown(e: KeyboardEvent): void {
                     <button
                         type="button"
                         onclick={handleFormat}
-                        title={`Format body to ${bodyWidthRuler} characters`}
+                        title={t('Format body to {0} characters', bodyWidthRuler)}
                         class="secondary-button"
                     >
                         <span class="codicon codicon-word-wrap"></span>
-                        Format Body
+                        {t('Format Body')}
                     </button>
                     <button
                         type="button"
-                        title={`Save Changes (${saveShortcutHint})`}
+                        title={t('Save Changes ({0})', saveShortcutHint)}
                         onclick={handleSave}
                         disabled={isSaving || !isDirty}
                         class="primary-button"
                         class:btn-dirty={isDirty && !isSaving}
                     >{isSaving
-                        ? 'Saving...'
+                        ? t('Saving...')
                         : isDirty
-                          ? `Save Changes (${saveShortcutHint})`
-                          : 'Saved'}</button>
+                          ? t('Save Changes ({0})', saveShortcutHint)
+                          : t('Saved')}</button>
                 {:else}
                     <span class="read-only-chip">
                         <span class="codicon codicon-lock"></span>
-                        Read-only
+                        {t('Read-only')}
                     </span>
                 {/if}
             </div>
@@ -978,7 +996,7 @@ function handleWindowKeydown(e: KeyboardEvent): void {
         <div class="section-header files-header" bind:clientHeight={filesHeaderHeight}>
             <div class="section-title-group">
                 <h3 class="section-title">
-                    Changed Files {isLoadingFiles && files.length === 0 ? '' : `(${files.length})`}
+                    {isLoadingFiles && files.length === 0 ? t('Changed Files') : t('Changed Files ({0})', files.length)}
                 </h3>
                 {#if totalAdditions > 0 || totalDeletions > 0}
                     <div class="diff-summary-badges">
@@ -1009,10 +1027,10 @@ function handleWindowKeydown(e: KeyboardEvent): void {
                         type="button"
                         onclick={onCompareWithUploaded}
                         class="secondary-button unuploaded-diff-button"
-                        title="Compare changed files with uploaded revision"
+                        title={t('Compare changed files with uploaded revision')}
                     >
                         <span class="codicon codicon-git-compare" aria-hidden="true"></span>
-                        Compare with Uploaded ({unuploadedFilePaths.length})
+                        {t('Compare with Uploaded ({0})', unuploadedFilePaths.length)}
                     </button>
                 {/if}
                 <button
@@ -1021,7 +1039,7 @@ function handleWindowKeydown(e: KeyboardEvent): void {
                     class="secondary-button"
                 >
                     <span class="codicon codicon-diff"></span>
-                    Multi-file Diff
+                    {t('Multi-file Diff')}
                 </button>
             </div>
         </div>
@@ -1030,12 +1048,12 @@ function handleWindowKeydown(e: KeyboardEvent): void {
                 {#if isLoadingFiles && files.length === 0}
                     <div class="no-files-message">
                         <span class="codicon codicon-loading codicon-modifier-spin"></span>
-                        Loading changed files...
+                        {t('Loading changed files...')}
                     </div>
                 {:else if files.length === 0}
                     <div class="no-files-message">
                         <span class="codicon codicon-check-all"></span>
-                        No changed files.
+                        {t('No changed files.')}
                     </div>
                 {:else if treeMode}
                     {@render treeRows(fileTree, 0)}
@@ -1079,7 +1097,7 @@ function handleWindowKeydown(e: KeyboardEvent): void {
 
     {#snippet fileRow(file: JjStatusEntry, depth: number)}
         {@const { dir, name, title } = getFileLabel(file)}
-        {@const conflictLabel = file.conflictSides ? `${file.conflictSides}-way conflict` : 'Conflicted file'}
+        {@const conflictLabel = file.conflictSides ? t('{0}-way conflict', file.conflictSides) : t('Conflicted file')}
         {@const isSelected = selectedPaths.has(file.path)}
         <button
             type="button"
@@ -1123,13 +1141,13 @@ function handleWindowKeydown(e: KeyboardEvent): void {
                 {#if unuploadedSet.has(file.path)}
                     <span
                         class="file-status-badge status-unuploaded"
-                        title={`File modified since upload to ${codeForgeChange?.providerName || 'remote'}`}
-                    >unuploaded</span>
+                        title={t('File modified since upload to {0}', codeForgeChange?.providerName || t('remote'))}
+                    >{t('unuploaded')}</span>
                 {/if}
                 {#if file.conflicted}
-                    <span class="file-status-badge status-conflicted" title={conflictLabel}>{file.conflictSides ? `${file.conflictSides}-way conflict` : 'conflicted'}</span>
+                    <span class="file-status-badge status-conflicted" title={conflictLabel}>{file.conflictSides ? t('{0}-way conflict', file.conflictSides) : t('conflicted')}</span>
                 {:else}
-                    <span class="file-status-badge status-{file.status}">{file.status}</span>
+                    <span class="file-status-badge status-{file.status}">{getFileStatusLabel(file.status)}</span>
                 {/if}
             </span>
         </button>
@@ -1153,7 +1171,7 @@ function handleWindowKeydown(e: KeyboardEvent): void {
                     data-testid="details-split-before"
                     onclick={() => triggerSplit('before')}
                 >
-                    Split into New Change Before
+                    {t('Split into New Change Before')}
                 </button>
                 <button
                     type="button"
@@ -1162,7 +1180,7 @@ function handleWindowKeydown(e: KeyboardEvent): void {
                     data-testid="details-split-after"
                     onclick={() => triggerSplit('after')}
                 >
-                    Split into New Change After
+                    {t('Split into New Change After')}
                 </button>
                 <div class="details-menu-separator" role="separator"></div>
             {/if}
@@ -1173,7 +1191,7 @@ function handleWindowKeydown(e: KeyboardEvent): void {
                 data-testid="details-open-file-on-remote"
                 onclick={() => triggerRemoteFileAction('open')}
             >
-                Open File on Remote
+                {t('Open File on Remote')}
             </button>
             <button
                 type="button"
@@ -1182,7 +1200,7 @@ function handleWindowKeydown(e: KeyboardEvent): void {
                 data-testid="details-copy-remote-file-url"
                 onclick={() => triggerRemoteFileAction('copy')}
             >
-                Copy Remote File Link
+                {t('Copy Remote File Link')}
             </button>
         </div>
     {/if}

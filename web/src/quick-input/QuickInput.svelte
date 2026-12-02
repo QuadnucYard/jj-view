@@ -5,6 +5,7 @@
 <script lang="ts">
 import { onDestroy, onMount, tick } from 'svelte';
 import type { HostPlatform } from '../../../src/core/host/host-system';
+import { t } from '../../../src/core/l10n';
 import { filterAndScoreQuickPickItems } from './fuzzy-score';
 import type { QuickInputService } from './quick-input-service';
 import type { QuickInputSession, QuickPickItem } from './quick-input-types';
@@ -131,7 +132,7 @@ async function handleInputChange(e: Event): Promise<void> {
             const err = await session.options.validateInput(inputValue);
             validationError = err || null;
         } catch (e) {
-            validationError = e instanceof Error ? e.message : 'Validation error';
+            validationError = e instanceof Error ? e.message : t('Validation error');
         }
     } else {
         validationError = null;
@@ -216,7 +217,7 @@ function handleKeyDown(e: KeyboardEvent): void {
         data-testid="quick-input-widget"
         role="dialog"
         aria-modal="true"
-        aria-label={session.options.title || 'Quick Input'}
+        aria-label={session.options.title || t('Quick Input')}
     >
         {#if session.options.title}
             <div class="quick-input-header">
@@ -224,8 +225,8 @@ function handleKeyDown(e: KeyboardEvent): void {
                 <button
                     type="button"
                     class="quick-input-close"
-                    title="Close (Escape)"
-                    aria-label="Close"
+                    title={t('Close (Escape)')}
+                    aria-label={t('Close')}
                     data-testid="quick-input-close-btn"
                     onclick={() => service.cancel()}
                 >
@@ -259,10 +260,10 @@ function handleKeyDown(e: KeyboardEvent): void {
                 class="quick-input-input"
                 class:has-error={Boolean(validationError)}
                 data-testid="quick-input-text-input"
-                placeholder={session.options.placeHolder || (isQuickPick ? 'Type to search...' : '')}
+                placeholder={session.options.placeHolder || (isQuickPick ? t('Type to search...') : '')}
                 oninput={handleInputChange}
                 onkeydown={handleKeyDown}
-                aria-label="Quick Input Entry"
+                aria-label={t('Quick Input Entry')}
                 aria-describedby={activeDetail ? 'quick-input-detail-preview' : undefined}
             />
         </div>
@@ -286,11 +287,11 @@ function handleKeyDown(e: KeyboardEvent): void {
                 class="quick-pick-list"
                 data-testid="quick-pick-list"
                 role="listbox"
-                aria-label="Items"
+                aria-label={t('Items')}
             >
                 {#if filteredItems.length === 0}
                     <div class="no-items-message" data-testid="quick-pick-no-results">
-                        No matching results
+                        {t('No matching results')}
                     </div>
                 {:else}
                     {#each filteredItems as item, idx (item.id)}
@@ -330,7 +331,7 @@ function handleKeyDown(e: KeyboardEvent): void {
                     class="quick-input-detail-preview"
                     data-testid="quick-input-detail-preview"
                     role="region"
-                    aria-label="Selected item details"
+                    aria-label={t('Selected item details')}
                     tabindex="0"
                     onkeydown={(event) => {
                         if (event.key === 'Escape') {

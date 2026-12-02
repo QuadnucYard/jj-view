@@ -2,8 +2,10 @@
  * Copyright 2026 Google LLC
  * SPDX-License-Identifier: Apache-2.0
  */
+
 import type { CommandContext } from '../host/command-context';
 import { showJjError } from '../host/ui-helpers';
+import { t } from '../l10n';
 
 export interface CreateTagPayload {
     revision?: string;
@@ -17,7 +19,7 @@ export async function createTagCommand(ctx: CommandContext, payload?: CreateTagP
     }
 
     try {
-        const tags = await ctx.host.ui.withProgress('Fetching tags...', () => ctx.repo.jj.getTags());
+        const tags = await ctx.host.ui.withProgress(t('Fetching tags...'), () => ctx.repo.jj.getTags());
         const localNames = new Set(tags.filter((tag) => !tag.remote).map((tag) => tag.name));
         const validateInput = (value: string): string | undefined => {
             const name = value.trim();
@@ -46,7 +48,7 @@ export async function createTagCommand(ctx: CommandContext, payload?: CreateTagP
             return;
         }
 
-        await ctx.host.ui.withProgress(`Creating tag "${name}"...`, () => ctx.repo.jj.createTag(name, revision));
+        await ctx.host.ui.withProgress(t('Creating tag "{0}"...', name), () => ctx.repo.jj.createTag(name, revision));
         await ctx.repo.refresh({ reason: 'after tag create' });
         await ctx.host.commands.executeCommand('jj-view.refreshGraph');
     } catch (e: unknown) {

@@ -4,6 +4,7 @@
 -->
 <script lang="ts">
 import type { JjBookmark } from '../../../jj-types';
+import { t } from '../../../l10n';
 import type { PillAge } from '../utils/pill-age';
 import type { TrunkPill } from '../utils/ref-badges';
 import BasePill from './BasePill.svelte';
@@ -95,7 +96,7 @@ let vscodeContext = $derived(
         style="background-color: var(--bookmark-fill); color: var(--vscode-foreground); border-color: var(--bookmark-border); {style}"
     >
         {#if trunk}
-            <span role="img" aria-label="Trunk bookmark" class="codicon codicon-git-branch"></span>
+            <span role="img" aria-label={t('Trunk bookmark')} class="codicon codicon-git-branch"></span>
         {/if}
         <span
             role={syncStatus ? 'img' : undefined}

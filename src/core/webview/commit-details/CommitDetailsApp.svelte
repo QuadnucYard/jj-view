@@ -11,6 +11,7 @@ import {
     type CommitDetailsToHostMessage,
     CommitDetailsToHostMessageSchema,
 } from '../../host/ipc/commit-details-schemas';
+import { t } from '../../l10n';
 import { useRpcReceiver, useRpcSender } from '../transport/bridge.svelte';
 import CommitDetails from './CommitDetails.svelte';
 
@@ -78,7 +79,7 @@ $effect(() => {
 
 {#if !detailsCommit}
     <div class="loading-state">
-        Loading commit details...
+        {t('Loading commit details...')}
     </div>
 {:else}
     <CommitDetails

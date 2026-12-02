@@ -104,6 +104,7 @@ import {
 } from '../core/host/graph-command-scope';
 import { TOGGLEABLE_COMMIT_ACTIONS } from '../core/host/ipc/log-view-schemas';
 import type { JjRepositoryManager } from '../core/jj-repository-manager';
+import { t } from '../core/l10n';
 import type { LoggerChannel } from '../utils/output-channel';
 import { registerOpenSyncTracking } from './open-sync';
 import { createAbandonPayload } from './payloads/abandon.payload';
@@ -227,7 +228,7 @@ export function registerCommands(options: RegisterCommandsOptions): void {
                 const payload = payloadCreator(scoped.args, resolved.scm);
                 return await handler(cmdCtx, payload);
             } else {
-                const message = `[Command Error] Failed to resolve repository for command: ${commandId}`;
+                const message = t('[Command Error] Failed to resolve repository for command: {0}', commandId);
                 outputChannel.error(message);
                 await host.ui.showErrorMessage(message);
                 return;
@@ -252,7 +253,7 @@ export function registerCommands(options: RegisterCommandsOptions): void {
                 const cmdCtx = new VSCodeCommandContext(resolved.repo, host, outputChannel, commentsManager);
                 return await handler(cmdCtx, ...scoped.args);
             } else {
-                const message = `[Command Error] Failed to resolve repository for command: ${commandId}`;
+                const message = t('[Command Error] Failed to resolve repository for command: {0}', commandId);
                 outputChannel.error(message);
                 await host.ui.showErrorMessage(message);
                 return;

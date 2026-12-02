@@ -12,6 +12,7 @@ import type { JjRepository } from '../../core/jj-repository';
 import type { JjRepositoryManager } from '../../core/jj-repository-manager';
 import type { JjService } from '../../core/jj-service';
 import type { JjStatusEntry } from '../../core/jj-types';
+import { t } from '../../core/l10n';
 import { ScmModel, type ScmSnapshot } from '../../core/scm-model';
 import { createJjResourceState, type JjResourceState } from '../../core/scm-resource-state';
 import { getFsPathFromUri, getRepoRelativePath, toAbsoluteEditorUri, Uri } from '../../core/uri-utils';
@@ -90,7 +91,10 @@ export class VsCodeScmProvider implements vscode.Disposable {
         // Keep virtual tree paths relative to the repository. With no SCM root,
         // VS Code builds its tree from '/', while quick diff can serve disk URIs.
         this._scmRootUri = Uri.from({ scheme: 'jj-scm', path: '/' });
-        this._sourceControl = vscode.scm.createSourceControl(`jj-${workspaceRoot}`, label ?? `Jujutsu (${folderName})`);
+        this._sourceControl = vscode.scm.createSourceControl(
+            `jj-${workspaceRoot}`,
+            label ?? t('Jujutsu ({0})', folderName),
+        );
         const decorationModel = new JjDecorationModel(this.jj, workspaceRoot);
         this.decorationProvider = new VsCodeDecorationProvider(decorationModel);
 
@@ -104,19 +108,22 @@ export class VsCodeScmProvider implements vscode.Disposable {
             this.outputChannel,
         );
 
-        this._conflictGroup = this._sourceControl.createResourceGroup(ScmContextValue.ConflictGroup, 'Merge Conflicts');
+        this._conflictGroup = this._sourceControl.createResourceGroup(
+            ScmContextValue.ConflictGroup,
+            t('Merge Conflicts'),
+        );
         this._conflictGroup.hideWhenEmpty = true;
         this._workingCopyGroup = this._sourceControl.createResourceGroup(
             ScmContextValue.WorkingCopyGroup,
-            'Working Copy',
+            t('Working Copy'),
         );
         this._workingCopyGroup.hideWhenEmpty = false;
 
         this._sourceControl.quickDiffProvider = this;
-        this._sourceControl.inputBox.placeholder = 'Describe your changes...';
+        this._sourceControl.inputBox.placeholder = t('Describe your changes...');
         this._sourceControl.acceptInputCommand = {
             command: 'jj-view.commit',
-            title: 'Commit (Ctrl+Enter)',
+            title: t('Commit (Ctrl+Enter)'),
             arguments: [this._sourceControl],
         };
 

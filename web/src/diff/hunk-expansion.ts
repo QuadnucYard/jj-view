@@ -8,6 +8,7 @@
 // Progressive AST +Block + Middle-Button Monotonic Expand-Only Drag
 
 import { type ExpansionDirections, FileDiff, type FileDiffMetadata } from '@pierre/diffs';
+import { t } from '../../../src/core/l10n';
 import {
     type AstBlockTarget,
     type AstBlockTargets,
@@ -93,13 +94,20 @@ export const HUNK_EXPANSION_CSS = `
     color: var(--vscode-foreground);
   }
 
-  /* Ensure containers do not crop the elevated seam bar or tooltips */
-  [data-code],
+  /* Ensure containers with hunk separators do not crop the straddling seam bar or tooltips */
+  [data-code]:has([data-separator="line-info"]),
+  [data-content]:has([data-separator="line-info"]),
+  [data-diffs] [data-code]:has([data-separator="line-info"]),
+  [data-diffs] [data-content]:has([data-separator="line-info"]) {
+    overflow: visible;
+    contain: none;
+    min-width: 0;
+  }
+
   [data-separator],
   [data-separator="line-info"],
   [data-separator-wrapper],
   [data-separator-content],
-  [data-diffs] [data-code],
   [data-diffs] [data-separator],
   [data-diffs] [data-separator="line-info"],
   [data-diffs] [data-separator-wrapper],
@@ -107,21 +115,10 @@ export const HUNK_EXPANSION_CSS = `
     overflow: visible;
   }
 
-  /* Single-Row Center Seam Bar */
-  [data-line]:has([data-separator="line-info"]),
-  [data-row]:has([data-separator="line-info"]),
-  [data-content]:has([data-separator="line-info"]),
-  [data-column-content]:has([data-separator="line-info"]),
-  [data-deletions]:has([data-separator="line-info"]),
-  [data-additions]:has([data-separator="line-info"]),
+  /* Single-Row Center Seam Bar (keep exact 32px height to match Pierre CodeView virtual metrics) */
   [data-separator="line-info"][data-expand-index],
-  [data-diffs] [data-line]:has([data-separator="line-info"]),
-  [data-diffs] [data-row]:has([data-separator="line-info"]),
-  [data-diffs] [data-content]:has([data-separator="line-info"]),
-  [data-diffs] [data-column-content]:has([data-separator="line-info"]),
-  [data-diffs] [data-deletions]:has([data-separator="line-info"]),
-  [data-diffs] [data-additions]:has([data-separator="line-info"]),
   [data-diffs] [data-separator="line-info"][data-expand-index] {
+    box-sizing: border-box;
     cursor: pointer;
     overflow: visible;
     contain: none;
@@ -130,16 +127,11 @@ export const HUNK_EXPANSION_CSS = `
     min-height: 32px;
     height: 32px;
     background: var(--seam-recess-bg);
-    border-top: 1px solid var(--vscode-widget-border);
-    border-bottom: 1px solid var(--vscode-widget-border);
-    box-shadow: var(--seam-shadow);
+    box-shadow:
+      inset 0 1px 0 var(--vscode-widget-border),
+      inset 0 -1px 0 var(--vscode-widget-border),
+      var(--seam-shadow);
     z-index: 50;
-  }
-
-  [data-gutter] [data-separator="line-info"][data-expand-index],
-  [data-diffs] [data-gutter] [data-separator="line-info"][data-expand-index] {
-    background: var(--seam-recess-bg);
-    box-shadow: var(--seam-shadow);
   }
 
   [data-separator="line-info"][data-expand-index] [data-separator-wrapper],
@@ -454,7 +446,20 @@ export const HUNK_EXPANSION_CSS = `
   }
 `;
 
-let diffCustomStyleSheet: CSSStyleSheet | undefined;
+const adoptedStyleSheetCache = new Map<string, CSSStyleSheet>();
+
+function getOrCreateStyleSheet(css: string): CSSStyleSheet | undefined {
+    if (typeof CSSStyleSheet === 'undefined' || !('replaceSync' in CSSStyleSheet.prototype)) {
+        return undefined;
+    }
+    let sheet = adoptedStyleSheetCache.get(css);
+    if (!sheet) {
+        sheet = new CSSStyleSheet();
+        sheet.replaceSync(css);
+        adoptedStyleSheetCache.set(css, sheet);
+    }
+    return sheet;
+}
 
 function isShadowRoot(node: unknown): node is ShadowRoot {
     if (typeof ShadowRoot !== 'undefined' && node instanceof ShadowRoot) {
@@ -490,11 +495,12 @@ function getAdoptableShadowRoot(root: ParentNode | null | undefined): ShadowRoot
 }
 
 /**
- * Adopts HUNK_EXPANSION_CSS into the target's shadowRoot as an unlayered Constructable
- * CSSStyleSheet. Because adoptedStyleSheets are unlayered and evaluated after all <style>
- * tags in the Shadow DOM by standard CSS Cascade rules, rules win without !important.
+ * Adopts HUNK_EXPANSION_CSS (and optional viewer-specific extra CSS) into the target's
+ * shadowRoot as unlayered Constructable CSSStyleSheets. Because adoptedStyleSheets are
+ * unlayered and evaluated after all <style> tags in the Shadow DOM by standard CSS
+ * Cascade rules, rules win cleanly in adoption order without !important.
  */
-export function adoptDiffCustomStyles(root: ParentNode | null | undefined): void {
+export function adoptDiffCustomStyles(root: ParentNode | null | undefined, extraCss?: string): void {
     if (!root || typeof CSSStyleSheet === 'undefined') {
         return;
     }
@@ -502,12 +508,19 @@ export function adoptDiffCustomStyles(root: ParentNode | null | undefined): void
     if (!targetShadow) {
         return;
     }
-    if (!diffCustomStyleSheet && 'replaceSync' in CSSStyleSheet.prototype) {
-        diffCustomStyleSheet = new CSSStyleSheet();
-        diffCustomStyleSheet.replaceSync(HUNK_EXPANSION_CSS);
+    const sheetsToAdopt: CSSStyleSheet[] = [];
+    const baseSheet = getOrCreateStyleSheet(HUNK_EXPANSION_CSS);
+    if (baseSheet && !targetShadow.adoptedStyleSheets.includes(baseSheet)) {
+        sheetsToAdopt.push(baseSheet);
     }
-    if (diffCustomStyleSheet && !targetShadow.adoptedStyleSheets.includes(diffCustomStyleSheet)) {
-        targetShadow.adoptedStyleSheets = [...targetShadow.adoptedStyleSheets, diffCustomStyleSheet];
+    if (extraCss) {
+        const extraSheet = getOrCreateStyleSheet(extraCss);
+        if (extraSheet && !targetShadow.adoptedStyleSheets.includes(extraSheet)) {
+            sheetsToAdopt.push(extraSheet);
+        }
+    }
+    if (sheetsToAdopt.length > 0) {
+        targetShadow.adoptedStyleSheets = [...targetShadow.adoptedStyleSheets, ...sheetsToAdopt];
     }
 }
 
@@ -847,7 +860,9 @@ export class HunkExpansionController {
         el.className = `seam-drag-edge ${edge}-edge`;
         el.setAttribute('data-edge', edge);
         el.title =
-            edge === 'top' ? 'Drag down to expand lines above the fold' : 'Drag up to expand lines below the fold';
+            edge === 'top'
+                ? t('Drag down to expand lines above the fold')
+                : t('Drag up to expand lines below the fold');
         return el;
     }
 
@@ -931,7 +946,7 @@ export class HunkExpansionController {
             stepBtn.setAttribute('data-role', 'step-down');
             stepBtn.setAttribute('data-expand-button', '');
             stepBtn.setAttribute('data-expand-up', '');
-            stepBtn.title = `Expand +${Math.min(10, remaining)} lines above the fold`;
+            stepBtn.title = t('Expand +{0} lines above the fold', Math.min(10, remaining));
             stepBtn.appendChild(createSvgIcon('arrowDown'));
             const stepText = document.createElement('span');
             stepText.textContent = '+10';
@@ -955,11 +970,11 @@ export class HunkExpansionController {
         middleBtn.setAttribute('data-role', 'expand-all');
         middleBtn.setAttribute('data-expand-button', '');
         middleBtn.setAttribute('data-expand-all-button', '');
-        middleBtn.title = `Click to expand all ${remaining} lines, or drag down/up to peel`;
+        middleBtn.title = t('Click to expand all {0} lines, or drag down/up to peel', remaining);
         middleBtn.appendChild(createSvgIcon('gripDots'));
         middleBtn.appendChild(createSvgIcon('unfold'));
         const middleText = document.createElement('span');
-        middleText.textContent = `+${remaining} lines`;
+        middleText.textContent = remaining === 1 ? t('+{0} line', remaining) : t('+{0} lines', remaining);
         middleBtn.appendChild(middleText);
         cluster.appendChild(middleBtn);
 
@@ -976,7 +991,7 @@ export class HunkExpansionController {
             stepBtn.setAttribute('data-role', 'step-up');
             stepBtn.setAttribute('data-expand-button', '');
             stepBtn.setAttribute('data-expand-down', '');
-            stepBtn.title = `Expand +${Math.min(10, remaining)} lines below the fold`;
+            stepBtn.title = t('Expand +{0} lines below the fold', Math.min(10, remaining));
             stepBtn.appendChild(createSvgIcon('arrowUp'));
             const stepText = document.createElement('span');
             stepText.textContent = '+10';
@@ -1010,12 +1025,12 @@ export class HunkExpansionController {
         astBtn.setAttribute('data-role', direction === 'below' ? 'ast-down' : 'ast-up');
         astBtn.title =
             direction === 'below'
-                ? 'Progressive +Block (hover for AST path, click to expand to end of block)'
-                : 'Progressive +Block (hover for AST path, click to expand to start of block)';
+                ? t('Progressive +Block (hover for AST path, click to expand to end of block)')
+                : t('Progressive +Block (hover for AST path, click to expand to start of block)');
         astBtn.appendChild(createSvgIcon('braces'));
 
         const astLabel = document.createElement('span');
-        astLabel.append('+Block (');
+        astLabel.append(`${t('+Block')} (`);
         const token = document.createElement('span');
         token.className = 'ast-fn-token';
         token.textContent = target.block.name;
@@ -1031,10 +1046,13 @@ export class HunkExpansionController {
         header.className = 'ast-tooltip-header';
         const h1 = document.createElement('span');
         h1.className = 'tt-badge';
-        h1.textContent = `${direction === 'below' ? 'BLOCK_BELOW' : 'BLOCK_ABOVE'} (ref L${target.refLine} → L${target.targetLine})`;
+        h1.textContent =
+            direction === 'below'
+                ? t('BLOCK_BELOW (ref L{0} → L{1})', target.refLine, target.targetLine)
+                : t('BLOCK_ABOVE (ref L{0} → L{1})', target.refLine, target.targetLine);
         const h2 = document.createElement('span');
         h2.className = 'tt-badge';
-        h2.textContent = `+${target.count} lines`;
+        h2.textContent = target.count === 1 ? t('+{0} line', target.count) : t('+{0} lines', target.count);
         header.append(h1, h2);
 
         const pathDiv = document.createElement('div');

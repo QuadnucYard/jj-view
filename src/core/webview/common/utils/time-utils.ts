@@ -3,6 +3,8 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import { getLocale, t } from '../../../l10n';
+
 const commitTimestampOptions: Intl.DateTimeFormatOptions = {
     year: 'numeric',
     month: 'short',
@@ -45,7 +47,7 @@ export function getRelativeTimeString(
     const diffMs = now - time;
     // This function only works for timestamps in the past.
     if (diffMs <= -5000) {
-        return typeof timestamp === 'number' ? new Date(timestamp).toLocaleString() : timestamp;
+        return typeof timestamp === 'number' ? new Date(timestamp).toLocaleString(getLocale()) : timestamp;
     }
 
     // Keep the finer unit until the next unit has two whole increments.
@@ -57,18 +59,19 @@ export function getRelativeTimeString(
     const weeks = precision === 'fine' ? 0 : Math.floor(days / 7);
     const months = Math.floor(seconds / SECONDS_PER_MONTH);
     const years = Math.floor(seconds / SECONDS_PER_YEAR);
-    for (const [x, unit] of [
-        [years, 'year'],
-        [months, 'month'],
-        [weeks, 'week'],
-        [days, 'day'],
-        [hours, 'hour'],
-        [minutes, 'minute'],
-        [seconds, 'second'],
-    ] satisfies Array<[number, Intl.RelativeTimeFormatUnit]>) {
-        if (x >= (unit === 'second' ? 1 : minimumCount)) {
-            return formatter?.format(-x, unit) ?? `${x} ${unit}${x > 1 ? 's' : ''} ago`;
+    const units: Array<[number, Intl.RelativeTimeFormatUnit, (n: number) => string, (n: number) => string]> = [
+        [years, 'year', (n) => t('{0} year ago', n), (n) => t('{0} years ago', n)],
+        [months, 'month', (n) => t('{0} month ago', n), (n) => t('{0} months ago', n)],
+        [weeks, 'week', (n) => t('{0} week ago', n), (n) => t('{0} weeks ago', n)],
+        [days, 'day', (n) => t('{0} day ago', n), (n) => t('{0} days ago', n)],
+        [hours, 'hour', (n) => t('{0} hour ago', n), (n) => t('{0} hours ago', n)],
+        [minutes, 'minute', (n) => t('{0} minute ago', n), (n) => t('{0} minutes ago', n)],
+        [seconds, 'second', (n) => t('{0} second ago', n), (n) => t('{0} seconds ago', n)],
+    ];
+    for (const [count, unit, singular, plural] of units) {
+        if (count >= (unit === 'second' ? 1 : minimumCount)) {
+            return formatter?.format(-count, unit) ?? (count > 1 ? plural(count) : singular(count));
         }
     }
-    return formatter?.format(0, 'second') ?? 'just now';
+    return formatter?.format(0, 'second') ?? t('just now');
 }
