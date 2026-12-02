@@ -6,13 +6,12 @@
 import { render } from 'svelte/server';
 import { describe, expect, it } from 'vitest';
 import type { JjLogEntry } from '../../src/core/jj-types';
-import { MenuRegistry } from '../../src/core/menu/menu-registry';
 import type { ScmSnapshot } from '../../src/core/scm-model';
 import { createJjResourceState } from '../../src/core/scm-resource-state';
 import AppLayout from '../src/layout/AppLayout.svelte';
 import SplitPane from '../src/layout/SplitPane.svelte';
 import { ContextKeyService } from '../src/menu/context-key-service';
-import { DEFAULT_PACKAGE_JSON_CONTRIBUTES } from '../src/menu/default-menus';
+import { MenuRegistry } from '../src/menu/menu-registry';
 import ScmHeader from '../src/scm/ScmHeader.svelte';
 import ScmInputBox from '../src/scm/ScmInputBox.svelte';
 import ScmPane from '../src/scm/ScmPane.svelte';
@@ -60,7 +59,7 @@ function createCleanSnapshot(overrides: Partial<ScmSnapshot> = {}): ScmSnapshot 
 }
 
 describe('Web SCM Components (SSR & Rendering)', () => {
-    const menuRegistry = new MenuRegistry(DEFAULT_PACKAGE_JSON_CONTRIBUTES);
+    const menuRegistry = new MenuRegistry();
 
     describe('hasOnlyEmptyWorkingCopy', () => {
         it('returns true when snapshot is undefined', () => {

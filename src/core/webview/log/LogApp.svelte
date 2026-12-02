@@ -8,7 +8,6 @@ import { LruCache } from '../../../utils/lru-cache';
 import {
     type ActionPayload,
     type CommitAction,
-    type GraphMenuContext,
     type LogViewHostToWebviewMessage,
     LogViewHostToWebviewMessageSchema,
     type LogViewPayload,
@@ -16,12 +15,10 @@ import {
     LogViewToHostMessageSchema,
 } from '../../host/ipc/log-view-schemas';
 import type { JjLogEntry, JjWorkspace } from '../../jj-types';
-import { type ContextMenuGroup, ContextMenuGroupsSchema } from '../../menu/menu-types';
 import { BookmarkPill, TagPill } from '../common/components';
 import { useRpcReceiver, useRpcSender } from '../transport/bridge.svelte';
 import CommitDragPreview from './components/CommitDragPreview.svelte';
 import CommitGraph from './components/CommitGraph.svelte';
-import GraphContextMenu from './components/GraphContextMenu.svelte';
 import RepositoryToolbar from './components/RepositoryToolbar.svelte';
 import { DragManager } from './drag-manager.svelte';
 import { findMatchingCommit } from './utils/commit-utils';
@@ -64,8 +61,6 @@ let hiddenActions = $state<Set<CommitAction>>(new Set(initialState?.hiddenAction
 let repositoryFocus = $state<Extract<LogViewHostToWebviewMessage, { type: 'repositoryFocus' }>['payload']>();
 // svelte-ignore state_referenced_locally
 let repositoryPath = $state(initialState?.repositoryPath);
-// svelte-ignore state_referenced_locally
-let graphContextMenuEnabled = $state(initialState?.graphContextMenuEnabled ?? false);
 let scrollContainer: HTMLDivElement | undefined;
 const scrollPositions = new LruCache<string, number>({ maxEntries: 50 });
 let pendingScrollRestore = false;
@@ -181,7 +176,7 @@ $effect(() => {
     };
 });
 
-const receiver = useRpcReceiver<LogViewHostToWebviewMessage>(LogViewHostToWebviewMessageSchema, {
+useRpcReceiver<LogViewHostToWebviewMessage>(LogViewHostToWebviewMessageSchema, {
     repositoryFocus: (state) => {
         repositoryFocus = state;
     },
@@ -196,13 +191,11 @@ const receiver = useRpcReceiver<LogViewHostToWebviewMessage>(LogViewHostToWebvie
         graphShowCommitId: showCommitId,
         hiddenActions: hidden,
         repositoryPath: nextPath,
-        graphContextMenuEnabled: contextMenuEnabled,
         selectedCommitIds: selection,
         loading: isLoading,
         hasRepository: hasRepo,
         errorMessage: errMsg,
     }) => {
-        graphContextMenuEnabled = contextMenuEnabled ?? false;
         if (nextPath !== repositoryPath) {
             if (repositoryPath && scrollContainer) {
                 scrollPositions.set(repositoryPath, scrollContainer.scrollTop);
@@ -282,16 +275,6 @@ const receiver = useRpcReceiver<LogViewHostToWebviewMessage>(LogViewHostToWebvie
         rawHighlightQuery = changeId;
     },
 });
-const menuSender = useRpcSender<LogViewToHostMessage>(LogViewToHostMessageSchema, { receiver });
-
-async function resolveGraphMenu(context: GraphMenuContext): Promise<readonly ContextMenuGroup[]> {
-    const result = ContextMenuGroupsSchema.safeParse(await menuSender.getContextMenu({ context }));
-    return result.success ? result.data : [];
-}
-
-function selectGraphMenuCommand(command: string, context: GraphMenuContext): void {
-    void sender.runContextMenuCommand({ command, context });
-}
 
 $effect(() => {
     if (highlightedCommitId) {
@@ -328,6 +311,14 @@ function handleGraphAction(action: string, payload: ActionPayload) {
 
     if (action === 'showComments') {
         void sender.showComments({ changeId: payload.changeId });
+        return;
+    }
+
+    if (action === 'contextMenu') {
+        void sender.contextMenu({
+            ...payload,
+            selectedCommitIds: Array.from(selectedCommitIds),
+        });
         return;
     }
 
@@ -383,7 +374,7 @@ function handleGraphAction(action: string, payload: ActionPayload) {
     onresize={dragManager.updateDropTarget}
     onkeydown={(e) => {
         dragManager.handleKeyDown(e);
-        if (e.key === 'Escape' && !e.defaultPrevented) {
+        if (e.key === 'Escape') {
             if (dragManager.cancelDrag() || e.repeat) {
                 return;
             }
@@ -397,12 +388,6 @@ function handleGraphAction(action: string, payload: ActionPayload) {
     onkeyup={(e) => dragManager.handleKeyUp(e)}
     onblur={() => dragManager.handleWindowBlur()}
 />
-
-{#if graphContextMenuEnabled && repositoryPath}
-    {#key repositoryPath}
-        <GraphContextMenu {repositoryPath} resolveMenu={resolveGraphMenu} selectCommand={selectGraphMenuCommand} />
-    {/key}
-{/if}
 
 <div class="log-view" data-vscode-context={JSON.stringify({ graphRepositoryPath: repositoryPath })}>
 {#if repositoryFocus}

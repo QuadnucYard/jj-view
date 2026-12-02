@@ -60,7 +60,6 @@ export interface WebviewHtmlOptions {
     initialData?: unknown;
     initialHtml?: string;
     timestampLocale?: string;
-    includeCustomIcons?: boolean;
 }
 
 export function safeJsonStringify(data: unknown): string {
@@ -88,9 +87,6 @@ export function getWebviewHtml(options: WebviewHtmlOptions): string {
     const { webview, extensionUri, scriptPath, title, initialData, initialHtml, timestampLocale } = options;
     const scriptUri = webview.asWebviewUri(Uri.joinPath(extensionUri, ...scriptPath));
     const codiconTtfUri = webview.asWebviewUri(Uri.joinPath(extensionUri, 'media', 'codicons', 'codicon.ttf'));
-    const customIconsStylesheet = options.includeCustomIcons
-        ? `<link rel="stylesheet" href="${webview.asWebviewUri(Uri.joinPath(extensionUri, 'media', 'custom-icons', 'jj-view-icons.css'))}">`
-        : '';
 
     const mainCssPath = Uri.joinPath(extensionUri, 'media', 'main.css').fsPath;
     const themesCssPath = Uri.joinPath(extensionUri, 'media', 'themes.generated.css').fsPath;
@@ -123,7 +119,6 @@ export function getWebviewHtml(options: WebviewHtmlOptions): string {
             <meta name="viewport" content="width=device-width, initial-scale=1.0">
             <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${webview.cspSource} 'unsafe-inline'; font-src ${webview.cspSource}; script-src 'nonce-${nonce}' ${webview.cspSource};">
             <link rel="preload" href="${codiconTtfUri}" as="font" type="font/truetype" crossorigin>
-            ${customIconsStylesheet}
             <style>
                 html, body {
                     background-color: var(--vscode-editor-background);

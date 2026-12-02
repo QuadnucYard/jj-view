@@ -3,11 +3,11 @@
   SPDX-License-Identifier: Apache-2.0
 -->
 <script lang="ts">
-import type { MenuRegistry } from '../../../src/core/menu/menu-registry';
-import type { ResolvedMenuItem } from '../../../src/core/menu/menu-types';
 import type { JjResourceState } from '../../../src/core/scm-resource-state';
 import { Uri } from '../../../src/core/uri-utils';
 import type { IContextKeyService } from '../menu/context-key-service';
+import type { MenuRegistry } from '../menu/menu-registry';
+import type { ResolvedMenuItem } from '../menu/menu-types';
 import ScmResourceItem from './ScmResourceItem.svelte';
 
 interface Props {

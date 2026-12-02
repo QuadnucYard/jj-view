@@ -13,7 +13,7 @@ import {
     expectWindowTitle,
     focusJJLog,
     getLogWebview,
-    rightClickGraphAndSelect,
+    rightClickAndSelect,
     test,
     waitForLogPill,
     waitForQuickInput,
@@ -166,7 +166,7 @@ test.describe('Workspace Management E2E', () => {
         // 1. Forget Workspace
         const forgetPill = await waitForLogPill(page, forgetWs, 'workspace');
 
-        await rightClickGraphAndSelect(page, forgetPill, 'Forget Workspace');
+        await rightClickAndSelect(page, forgetPill, 'Forget Workspace');
 
         // Confirm warning dialog
         const forgetBtn = page.getByRole('button', { name: 'Yes, Forget Workspace' });
@@ -186,7 +186,7 @@ test.describe('Workspace Management E2E', () => {
         // 2. Delete Workspace
         const deletePill = await waitForLogPill(page, deleteWs, 'workspace');
 
-        await rightClickGraphAndSelect(page, deletePill, 'Delete Workspace Directory');
+        await rightClickAndSelect(page, deletePill, 'Delete Workspace Directory');
 
         // Confirm warning dialog
         const deleteBtn = page.getByRole('button', { name: 'Yes, Delete Workspace' });
@@ -218,7 +218,7 @@ test.describe('Workspace Management E2E', () => {
 
         const openPill = await waitForLogPill(page, openWs, 'workspace');
 
-        await rightClickGraphAndSelect(page, openPill, 'Open in Current Window');
+        await rightClickAndSelect(page, openPill, 'Open in Current Window');
 
         await expectWindowTitle(page, openWs);
         vscode.requestReset();
@@ -241,7 +241,7 @@ test.describe('Workspace Management E2E', () => {
         try {
             await withNewWindow({
                 app,
-                action: () => rightClickGraphAndSelect(page, openPill, 'Open in New Window'),
+                action: () => rightClickAndSelect(page, openPill, 'Open in New Window'),
                 callback: async (newPage) => {
                     await expect(newPage.locator('.monaco-workbench')).toBeVisible({ timeout: 15000 });
 

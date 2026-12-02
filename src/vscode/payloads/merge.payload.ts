@@ -5,10 +5,7 @@
 import type { MergeCommandArg, NewMergeChangePayload } from '../../core/commands/merge';
 import type { VsCodeScmProvider } from '../providers/vscode-scm-provider';
 
-export function createNewMergeChangePayload(
-    args: unknown[],
-    selectionSource?: Pick<VsCodeScmProvider, 'getSelectedCommitIds'>,
-): NewMergeChangePayload {
+export function createNewMergeChangePayload(args: unknown[], scmProvider?: VsCodeScmProvider): NewMergeChangePayload {
     const revisions: string[] = [];
     for (const arg of args) {
         const mergeArg = arg as MergeCommandArg | undefined;
@@ -17,8 +14,8 @@ export function createNewMergeChangePayload(
         }
     }
 
-    if (revisions.length === 0 && selectionSource) {
-        const selection = selectionSource.getSelectedCommitIds();
+    if (revisions.length === 0 && scmProvider) {
+        const selection = scmProvider.getSelectedCommitIds();
         if (selection.length > 0) {
             revisions.push(...selection);
         }

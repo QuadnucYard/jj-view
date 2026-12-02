@@ -412,12 +412,6 @@ export async function rightClickAndSelect(page: Page, target: Locator, label: st
     logPerf(`rightClickAndSelect ${label}`, start, /* prefix= */ undefined, `(attempts: ${attempts})`);
 }
 
-export async function rightClickGraphAndSelect(page: Page, target: Locator, label: string): Promise<void> {
-    const graph = await getLogWebview(page);
-    await target.click({ button: 'right' });
-    await graph.getByTestId('context-menu').getByRole('menuitem', { name: label, exact: true }).click();
-}
-
 /**
  * Simulates a drag and drop action between two locators.
  */

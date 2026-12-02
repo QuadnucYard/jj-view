@@ -8,8 +8,6 @@ import * as vscode from 'vscode';
 import { LogViewController } from '../../core/controllers/log-view-controller';
 import type { JjRepository } from '../../core/jj-repository';
 import type { JjRepositoryManager } from '../../core/jj-repository-manager';
-import { GraphMenuManifestSchema } from '../../core/menu/graph-menu-contributions';
-import { MenuRegistry } from '../../core/menu/menu-registry';
 import type { Uri } from '../../core/uri-utils';
 import type { LoggerChannel } from '../../utils/output-channel';
 import { VsCodeHostEnvironment } from '../vscode-host-environment';
@@ -38,23 +36,11 @@ export class VsCodeLogWebviewProvider implements vscode.WebviewViewProvider, vsc
             context,
             logger: outputChannel,
         });
-        const manifest = GraphMenuManifestSchema.safeParse(context.extension?.packageJSON);
-        if (!manifest.success) {
-            outputChannel?.warn(
-                `[JJ Log] Using the VS Code context menu. Invalid graph menu contributions: ${manifest.error.message}`,
-            );
-        }
 
         this.controller = new LogViewController(initialRepo, host, {
             repositoryManager,
             logger: outputChannel,
             onSelectionChange,
-            contextMenu: manifest.success
-                ? {
-                      registry: new MenuRegistry(manifest.data),
-                      webviewId: VsCodeLogWebviewProvider.viewType,
-                  }
-                : undefined,
         });
         if (repositoryManager) {
             this._disposables.push(repositoryManager.onDidChangeGraphFocus(() => this._updateTitle()));
@@ -150,7 +136,6 @@ export class VsCodeLogWebviewProvider implements vscode.WebviewViewProvider, vsc
             extensionUri: this._extensionUri,
             scriptPath: ['dist', 'webview', 'index.js'],
             title: 'JJ Log',
-            includeCustomIcons: true,
         });
     }
 

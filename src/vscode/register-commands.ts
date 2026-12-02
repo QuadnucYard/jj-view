@@ -199,7 +199,7 @@ export function registerCommands(options: RegisterCommandsOptions): void {
 
     function registerCommandWithPayload<TPayload, TReturn = unknown>(
         commandId: string,
-        payloadCreator: (args: unknown[], scm?: VsCodeScmProvider, graphSelection?: readonly string[]) => TPayload,
+        payloadCreator: (args: unknown[], scm?: VsCodeScmProvider) => TPayload,
         handler: (ctx: CommandContext, payload: TPayload) => Promise<TReturn>,
     ): vscode.Disposable {
         return vscode.commands.registerCommand(commandId, async (...args: unknown[]) => {
@@ -224,12 +224,7 @@ export function registerCommands(options: RegisterCommandsOptions): void {
                     : resolveScmCommand(commandId, scoped.args, repositoryManager, scmProviders, host);
             if (resolved?.repo) {
                 const cmdCtx = new VSCodeCommandContext(resolved.repo, host, outputChannel, commentsManager);
-                const graphSelection = scoped.rootUri
-                    ? logWebviewProvider.controller.repository === resolved.repo
-                        ? logWebviewProvider.controller.selectedCommitIds
-                        : []
-                    : undefined;
-                const payload = payloadCreator(scoped.args, resolved.scm, graphSelection);
+                const payload = payloadCreator(scoped.args, resolved.scm);
                 return await handler(cmdCtx, payload);
             } else {
                 const message = `[Command Error] Failed to resolve repository for command: ${commandId}`;
@@ -238,19 +233,6 @@ export function registerCommands(options: RegisterCommandsOptions): void {
                 return;
             }
         });
-    }
-
-    function registerCommandWithSelection<TPayload, TReturn = unknown>(
-        commandId: string,
-        payloadCreator: (args: unknown[], selection?: Pick<VsCodeScmProvider, 'getSelectedCommitIds'>) => TPayload,
-        handler: (ctx: CommandContext, payload: TPayload) => Promise<TReturn>,
-    ): vscode.Disposable {
-        return registerCommandWithPayload(
-            commandId,
-            (args, scm, graphSelection) =>
-                payloadCreator(args, graphSelection ? { getSelectedCommitIds: () => [...graphSelection] } : scm),
-            handler,
-        );
     }
 
     function registerCommand<TReturn = unknown>(
@@ -298,7 +280,7 @@ export function registerCommands(options: RegisterCommandsOptions): void {
             await repositoryManager.showRepository(owner ?? ctx.repo);
         }),
         registerCommandWithPayload('jj-view.new', createNewPayload, newCommand),
-        registerCommandWithSelection('jj-view.newMergeChange', createNewMergeChangePayload, newMergeChangeCommand),
+        registerCommandWithPayload('jj-view.newMergeChange', createNewMergeChangePayload, newMergeChangeCommand),
         registerCommandWithPayload('jj-view.commit', createCommitPayload, commitCommand),
         registerCommandWithPayload('jj-view.commitPrompt', createCommitPromptPayload, commitPromptCommand),
         registerCommandWithPayload('jj-view.describePrompt', createDescribePromptPayload, describePromptCommand),
@@ -335,9 +317,9 @@ export function registerCommands(options: RegisterCommandsOptions): void {
     );
 
     context.subscriptions.push(
-        registerCommandWithSelection('jj-view.abandon', createAbandonPayload, abandonCommand),
-        registerCommandWithSelection('jj-view.abandonDescendants', createAbandonPayload, abandonDescendantsCommand),
-        registerCommandWithSelection('jj-view.squashDescendants', createAbandonPayload, squashDescendantsCommand),
+        registerCommandWithPayload('jj-view.abandon', createAbandonPayload, abandonCommand),
+        registerCommandWithPayload('jj-view.abandonDescendants', createAbandonPayload, abandonDescendantsCommand),
+        registerCommandWithPayload('jj-view.squashDescendants', createAbandonPayload, squashDescendantsCommand),
         registerCommandWithPayload('jj-view.restore', createRestorePayload, restoreCommand),
         registerCommandWithPayload(
             'jj-view.squashRevisionIntoParent',
@@ -400,8 +382,8 @@ export function registerCommands(options: RegisterCommandsOptions): void {
         registerCommandWithPayload('jj-view.duplicate', createDuplicatePayload, duplicateCommand),
         registerCommandWithPayload('jj-view.revert', extractRevision, revertCommand),
         registerCommandWithPayload('jj-view.edit', createEditPayload, editCommand),
-        registerCommandWithSelection('jj-view.newBefore', createNewBeforePayload, newBeforeCommand),
-        registerCommandWithSelection('jj-view.newAfter', createNewAfterPayload, newAfterCommand),
+        registerCommandWithPayload('jj-view.newBefore', createNewBeforePayload, newBeforeCommand),
+        registerCommandWithPayload('jj-view.newAfter', createNewAfterPayload, newAfterCommand),
         registerCommandWithPayload('jj-view.upload', createUploadPayload, uploadCommand),
         registerCommandWithPayload('jj-view.uploadStack', createUploadStackPayload, uploadStackCommand),
         registerCommand('jj-view.sync', syncCommand),
@@ -477,12 +459,12 @@ export function registerCommands(options: RegisterCommandsOptions): void {
             createSquashHunkIntoParentPayload,
             squashHunkIntoParentCommand,
         ),
-        registerCommandWithSelection(
+        registerCommandWithPayload(
             'jj-view.rebaseOntoSelected',
             createRebaseOntoSelectedPayload,
             rebaseOntoSelectedCommand,
         ),
-        registerCommandWithSelection('jj-view.simplifyParents', createSimplifyParentsPayload, simplifyParentsCommand),
+        registerCommandWithPayload('jj-view.simplifyParents', createSimplifyParentsPayload, simplifyParentsCommand),
         registerCommandWithPayload(
             'jj-view.squashFilesIntoParent',
             createSquashFilesIntoParentPayload,

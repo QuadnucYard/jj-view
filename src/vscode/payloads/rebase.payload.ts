@@ -8,10 +8,10 @@ import type { VsCodeScmProvider } from '../providers/vscode-scm-provider';
 
 export function createRebaseOntoSelectedPayload(
     args: unknown[],
-    selectionSource?: Pick<VsCodeScmProvider, 'getSelectedCommitIds'>,
+    scmProvider?: VsCodeScmProvider,
 ): RebaseOntoSelectedPayload {
     const argRevision = extractRevision(args);
-    const selectedIds = selectionSource?.getSelectedCommitIds() ?? [];
+    const selectedIds = scmProvider?.getSelectedCommitIds() ?? [];
 
     if (selectedIds.length > 0) {
         const sourceId = argRevision;

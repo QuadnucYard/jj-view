@@ -2,12 +2,11 @@
  * Copyright 2026 Google LLC
  * SPDX-License-Identifier: Apache-2.0
  */
-
-import { resolveIconClass } from '../../../src/core/menu/menu-registry';
-import { WhenEvaluator } from '../../../src/core/menu/when-evaluator';
 import type { WebHostEnvironment } from '../host/web-host-environment';
 import type { ContextKeyService } from '../menu/context-key-service';
 import { DEFAULT_PACKAGE_JSON_CONTRIBUTES } from '../menu/default-menus';
+import { resolveIconClass } from '../menu/menu-registry';
+import { WhenEvaluator } from '../menu/when-evaluator';
 import type { CommandPaletteEntry, QuickInputService } from '../quick-input/quick-input-service';
 import type { StatusBarService } from '../status/status-bar-service';
 

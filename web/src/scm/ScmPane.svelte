@@ -4,13 +4,13 @@
 -->
 <script lang="ts">
 import type { HostPlatform } from '../../../src/core/host/host-system';
-import type { MenuRegistry } from '../../../src/core/menu/menu-registry';
-import type { ResolvedMenuItem } from '../../../src/core/menu/menu-types';
 import { pathBasename } from '../../../src/core/path-utils';
 import type { ScmSnapshot } from '../../../src/core/scm-model';
 import { createJjResourceState, type JjResourceState } from '../../../src/core/scm-resource-state';
 import { Uri } from '../../../src/core/uri-utils';
 import type { IContextKeyService } from '../menu/context-key-service';
+import type { MenuRegistry } from '../menu/menu-registry';
+import type { ResolvedMenuItem } from '../menu/menu-types';
 import ScmHeader from './ScmHeader.svelte';
 import ScmInputBox from './ScmInputBox.svelte';
 import ScmResourceGroup from './ScmResourceGroup.svelte';

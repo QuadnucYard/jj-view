@@ -5,10 +5,9 @@
 
 import { render } from 'svelte/server';
 import { describe, expect, it, vi } from 'vitest';
-import { MenuRegistry } from '../../src/core/menu/menu-registry';
 import { Uri } from '../../src/core/uri-utils';
 import { ContextKeyService } from '../src/menu/context-key-service';
-import { DEFAULT_PACKAGE_JSON_CONTRIBUTES } from '../src/menu/default-menus';
+import { MenuRegistry } from '../src/menu/menu-registry';
 import TabBar from '../src/tabs/TabBar.svelte';
 import type { TabEntry } from '../src/tabs/tab-types';
 
@@ -171,7 +170,7 @@ describe('TabBar Component (SSR & Rendering)', () => {
     });
 
     it('renders editor/title inline navigation actions for active jj-view and jj-edit tabs and hides them for file tabs', () => {
-        const menuRegistry = new MenuRegistry(DEFAULT_PACKAGE_JSON_CONTRIBUTES);
+        const menuRegistry = new MenuRegistry();
         const rootContext = new ContextKeyService();
         const viewTab: TabEntry = {
             id: 'diff-view',

@@ -4,12 +4,12 @@
 -->
 <script lang="ts">
 import { onMount } from 'svelte';
-import type { ContextMenuGroup } from '../../../menu/menu-types';
+import type { ResolvedMenuItemGroup } from './menu-types';
 
 interface Props {
     x: number;
     y: number;
-    groups: readonly ContextMenuGroup[];
+    groups: readonly ResolvedMenuItemGroup[];
     onSelect: (command: string) => void;
     onClose: () => void;
 }
@@ -35,9 +35,6 @@ $effect(() => {
 });
 
 function handleKeyDown(e: KeyboardEvent): void {
-    if (e.defaultPrevented || !menuEl?.contains(document.activeElement)) {
-        return;
-    }
     if (e.key === 'Escape') {
         e.preventDefault();
         onClose();
@@ -65,7 +62,7 @@ function handleKeyDown(e: KeyboardEvent): void {
 }
 
 function handleDismiss(e: Event): void {
-    if (!e.defaultPrevented && e.target instanceof Node && menuEl && !menuEl.contains(e.target)) {
+    if (menuEl && !menuEl.contains(e.target as Node)) {
         onClose();
     }
 }
@@ -73,7 +70,6 @@ function handleDismiss(e: Event): void {
 onMount(() => {
     window.addEventListener('pointerdown', handleDismiss, { capture: true });
     window.addEventListener('contextmenu', handleDismiss, { capture: true });
-    window.addEventListener('scroll', handleDismiss, { capture: true });
     window.addEventListener('keydown', handleKeyDown);
 
     // Auto-focus the menu container
@@ -82,7 +78,6 @@ onMount(() => {
     return () => {
         window.removeEventListener('pointerdown', handleDismiss, { capture: true });
         window.removeEventListener('contextmenu', handleDismiss, { capture: true });
-        window.removeEventListener('scroll', handleDismiss, { capture: true });
         window.removeEventListener('keydown', handleKeyDown);
     };
 });
@@ -96,9 +91,6 @@ onMount(() => {
     tabindex="-1"
     style={`left: ${posX}px; top: ${posY}px;`}
     oncontextmenu={(e) => e.preventDefault()}
-    onfocusout={(e) => {
-        if (e.relatedTarget instanceof Node && !menuEl?.contains(e.relatedTarget)) onClose();
-    }}
 >
     {#each groups as group, groupIdx (group.groupName)}
         {#if groupIdx > 0}
@@ -130,16 +122,13 @@ onMount(() => {
 .context-menu {
     position: fixed;
     z-index: 2500;
-    box-sizing: border-box;
-    min-width: min(180px, calc(100vw - 16px));
-    max-width: min(320px, calc(100vw - 16px));
-    max-height: calc(100vh - 16px);
-    overflow: auto;
-    background-color: var(--vscode-menu-background, var(--vscode-editor-background));
-    color: var(--vscode-menu-foreground, var(--vscode-foreground));
-    border: 1px solid var(--vscode-menu-border, var(--vscode-widget-border, transparent));
+    min-width: 180px;
+    max-width: 320px;
+    background-color: var(--vscode-menu-background, var(--vscode-editor-background, #171717));
+    color: var(--vscode-menu-foreground, var(--vscode-foreground, #d4d4d4));
+    border: 1px solid var(--vscode-menu-border, var(--vscode-widget-border, #333333));
     border-radius: 6px;
-    box-shadow: 0 4px 16px var(--vscode-widget-shadow, color-mix(in srgb, var(--vscode-foreground) 22%, transparent));
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45);
     padding: 4px 0;
     font-family: var(--vscode-font-family, -apple-system, BlinkMacSystemFont, 'Segoe WPC', 'Segoe UI', system-ui, sans-serif);
     font-size: var(--vscode-font-size, 13px);
@@ -149,7 +138,7 @@ onMount(() => {
 
 .menu-separator {
     height: 1px;
-    background-color: var(--vscode-menu-separatorBackground, var(--vscode-widget-border));
+    background-color: var(--vscode-menu-separatorBackground, var(--vscode-widget-border, #333333));
     margin: 4px 0;
 }
 
@@ -172,10 +161,8 @@ onMount(() => {
 
 .menu-item:hover,
 .menu-item:focus {
-    background-color: var(--vscode-menu-selectionBackground, var(--vscode-list-activeSelectionBackground));
-    color: var(--vscode-menu-selectionForeground, var(--vscode-list-activeSelectionForeground));
-    outline: 1px solid var(--vscode-menu-selectionBorder, transparent);
-    outline-offset: -1px;
+    background-color: var(--vscode-menu-selectionBackground, var(--vscode-list-activeSelectionBackground, #2a2d2e));
+    color: var(--vscode-menu-selectionForeground, var(--vscode-list-activeSelectionForeground, #ffffff));
 }
 
 .item-icon {

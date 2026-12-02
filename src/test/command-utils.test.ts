@@ -58,11 +58,6 @@ describe('resolveRevisionsWithSelection', () => {
         expect(result).toEqual(['otherRev']);
     });
 
-    it('preserves an explicit revision list when its first revision is selected', () => {
-        const selection = { getSelectedCommitIds: () => ['rev1', 'rev3'] };
-        expect(resolveRevisionsWithSelection(['rev1', 'rev2'], selection)).toEqual(['rev1', 'rev2']);
-    });
-
     it('returns selected IDs when no explicit revision args are provided', () => {
         const scmProvider = {
             getSelectedCommitIds: () => ['rev1', 'rev2'],

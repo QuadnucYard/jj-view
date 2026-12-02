@@ -17,12 +17,10 @@ import type { JjRepository } from '../../src/core/jj-repository';
 import type { JjRepositoryManager } from '../../src/core/jj-repository-manager';
 import type { JjStatusEntry } from '../../src/core/jj-types';
 import type { JjViewFsService } from '../../src/core/jj-view-fs-service';
-import { MenuRegistry } from '../../src/core/menu/menu-registry';
 import { pathIsAbsolute, pathJoin, stripLeadingSeparators } from '../../src/core/path-utils';
 import type { ScmModel, ScmSnapshot } from '../../src/core/scm-model';
 import { createJjResourceState, type JjResourceState } from '../../src/core/scm-resource-state';
 import { getRepoRelativePath, getUriParams, Uri } from '../../src/core/uri-utils';
-import ContextMenu from '../../src/core/webview/common/menu/ContextMenu.svelte';
 import type { WebviewTransport } from '../../src/core/webview/transport/types';
 import { toError } from '../../src/utils/error-utils';
 import { OutputChannel } from '../../src/utils/output-channel';
@@ -51,8 +49,9 @@ import type { WebHostEnvironment } from './host/web-host-environment';
 import AppLayout from './layout/AppLayout.svelte';
 import { LAYOUT_STORAGE_KEY, type PersistedLayout } from './layout/layout-state';
 import LogPane from './log/LogPane.svelte';
+import ContextMenu from './menu/ContextMenu.svelte';
 import { ContextKeyService } from './menu/context-key-service';
-import { DEFAULT_PACKAGE_JSON_CONTRIBUTES } from './menu/default-menus';
+import { MenuRegistry } from './menu/menu-registry';
 import NotificationContainer from './notifications/NotificationContainer.svelte';
 import { NotificationService } from './notifications/notification-service';
 import { WebOutputChannel } from './output/web-output-channel';
@@ -133,7 +132,7 @@ const activeNotifications = $derived(notificationService ?? webHostEnv?.notifica
 const fallbackStatusBar = new StatusBarService();
 const activeStatusBar = $derived(statusBarService ?? webHostEnv?.statusBar ?? fallbackStatusBar);
 
-const menuRegistry = new MenuRegistry(DEFAULT_PACKAGE_JSON_CONTRIBUTES);
+const menuRegistry = new MenuRegistry();
 const rootContext = new ContextKeyService();
 
 // svelte-ignore state_referenced_locally

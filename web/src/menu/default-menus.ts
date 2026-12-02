@@ -3,15 +3,10 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { contributes } from '../../../package.json';
-import { GraphMenuManifestSchema } from '../../../src/core/menu/graph-menu-contributions';
-import type { PackageJsonContributes } from '../../../src/core/menu/menu-types';
-
-const graph = GraphMenuManifestSchema.parse({ contributes });
+import type { PackageJsonContributes } from './menu-types';
 
 export const DEFAULT_PACKAGE_JSON_CONTRIBUTES: PackageJsonContributes = {
     commands: [
-        ...graph.commands,
         { command: 'jj-view.graph.undo', title: 'Undo', category: 'JJ View', icon: '$(discard)' },
         { command: 'jj-view.graph.redo', title: 'Redo', category: 'JJ View', icon: '$(redo)' },
         { command: 'jj-view.graph.abandon', title: 'Abandon', category: 'JJ View', icon: '$(trash)' },
@@ -29,16 +24,61 @@ export const DEFAULT_PACKAGE_JSON_CONTRIBUTES: PackageJsonContributes = {
             icon: '$(jj-icon-workspace-add)',
         },
         {
+            command: 'jj-view.describe',
+            title: 'Describe',
+            category: 'JJ View',
+            icon: '$(edit)',
+        },
+        {
+            command: 'jj-view.squashDescendants',
+            title: 'Squash Descendants',
+            category: 'JJ View',
+            icon: '$(jj-icon-squash-into)',
+        },
+        {
+            command: 'jj-view.abandonDescendants',
+            title: 'Abandon Descendants',
+            category: 'JJ View',
+            icon: '$(trash)',
+        },
+        {
             command: 'jj-view.squashSelectionIntoAncestor',
             title: 'Squash Selection into Ancestor...',
             category: 'JJ View',
             icon: '$(jj-icon-squash-into)',
         },
         {
+            command: 'jj-view.hideCommitAction.describe',
+            title: "Hide 'Describe'",
+            category: 'JJ View',
+        },
+        {
+            command: 'jj-view.toggleCommitAction.describe.on',
+            title: '● Describe',
+            category: 'JJ View',
+        },
+        {
+            command: 'jj-view.toggleCommitAction.describe.off',
+            title: '○ Describe',
+            category: 'JJ View',
+        },
+        {
             command: 'jj-view.focusRepository',
             title: 'Show Repository in JJ Log',
             category: 'JJ View',
             icon: '$(eye)',
+        },
+        {
+            command: 'jj-view.newMergeChange',
+            title: 'New Merge Change',
+            category: 'JJ View',
+            icon: '$(git-merge)',
+        },
+        {
+            command: 'jj-view.new',
+            title: 'New',
+            category: 'JJ View',
+            icon: '$(plus)',
         },
         {
             command: 'jj-view.setDescription',
@@ -69,6 +109,12 @@ export const DEFAULT_PACKAGE_JSON_CONTRIBUTES: PackageJsonContributes = {
             title: 'Commit (Prompt)',
             category: 'JJ View',
             icon: '$(sparkle)',
+        },
+        {
+            command: 'jj-view.compareWithWorkingCopy',
+            title: 'Compare All Files with Revision...',
+            category: 'JJ View',
+            icon: '$(git-compare)',
         },
         {
             command: 'jj-view.compareFileWith',
@@ -105,8 +151,20 @@ export const DEFAULT_PACKAGE_JSON_CONTRIBUTES: PackageJsonContributes = {
             icon: '$(arrow-down)',
         },
         {
+            command: 'jj-view.squashRevisionIntoParentKeepMessage',
+            title: 'Squash Revision into Parent (Use Destination Message)',
+            category: 'JJ View',
+            icon: '$(arrow-down)',
+        },
+        {
             command: 'jj-view.squashRevisionIntoAncestor',
             title: 'Squash Revision into Ancestor...',
+            category: 'JJ View',
+            icon: '$(jj-icon-squash-into)',
+        },
+        {
+            command: 'jj-view.squashRevisionIntoAncestorKeepMessage',
+            title: 'Squash Revision into Ancestor (Use Destination Message)...',
             category: 'JJ View',
             icon: '$(jj-icon-squash-into)',
         },
@@ -141,6 +199,18 @@ export const DEFAULT_PACKAGE_JSON_CONTRIBUTES: PackageJsonContributes = {
             icon: '$(copy)',
         },
         {
+            command: 'jj-view.copyName',
+            title: 'Copy Name',
+            category: 'JJ View',
+            icon: '$(copy)',
+        },
+        {
+            command: 'jj-view.copyWorkspacePath',
+            title: 'Copy Path',
+            category: 'JJ View',
+            icon: '$(copy)',
+        },
+        {
             command: 'jj-view.pickChange',
             title: 'Pick Change',
             category: 'JJ View',
@@ -170,6 +240,41 @@ export const DEFAULT_PACKAGE_JSON_CONTRIBUTES: PackageJsonContributes = {
             icon: '$(arrow-up)',
         },
         {
+            command: 'jj-view.duplicate',
+            title: 'Duplicate',
+            category: 'JJ View',
+            icon: '$(copy)',
+        },
+        {
+            command: 'jj-view.revert',
+            title: 'Revert',
+            category: 'JJ View',
+        },
+        {
+            command: 'jj-view.abandon',
+            title: 'Abandon',
+            category: 'JJ View',
+            icon: '$(trash)',
+        },
+        {
+            command: 'jj-view.edit',
+            title: 'Edit',
+            category: 'JJ View',
+            icon: '$(sign-in)',
+        },
+        {
+            command: 'jj-view.newBefore',
+            title: 'New Before',
+            category: 'JJ View',
+            icon: '$(arrow-small-down)',
+        },
+        {
+            command: 'jj-view.newAfter',
+            title: 'New After',
+            category: 'JJ View',
+            icon: '$(arrow-small-up)',
+        },
+        {
             command: 'jj-view.squashSelectionIntoParent',
             title: 'Squash Selection into Parent',
             category: 'JJ View',
@@ -186,6 +291,17 @@ export const DEFAULT_PACKAGE_JSON_CONTRIBUTES: PackageJsonContributes = {
             title: 'Complete Squash Revision',
             category: 'JJ View',
             icon: '$(check)',
+        },
+        {
+            command: 'jj-view.rebaseOntoSelected',
+            title: 'Rebase onto Selected',
+            category: 'JJ View',
+            icon: '$(git-merge)',
+        },
+        {
+            command: 'jj-view.simplifyParents',
+            title: 'Simplify Parents',
+            category: 'JJ View',
         },
         {
             command: 'jj-view.showDetails',
@@ -224,6 +340,12 @@ export const DEFAULT_PACKAGE_JSON_CONTRIBUTES: PackageJsonContributes = {
             icon: '$(jj-icon-squash-into)',
         },
         {
+            command: 'jj-view.createTag',
+            title: 'Create Tag...',
+            category: 'JJ View',
+            icon: '$(tag)',
+        },
+        {
             command: 'jj-view.splitFilesBefore',
             title: 'Split into New Change Before',
             category: 'JJ View',
@@ -234,16 +356,151 @@ export const DEFAULT_PACKAGE_JSON_CONTRIBUTES: PackageJsonContributes = {
             category: 'JJ View',
         },
         {
+            command: 'jj-view.setBookmark',
+            title: 'Set Bookmark',
+            category: 'JJ View',
+            icon: '$(bookmark)',
+        },
+        {
+            command: 'jj-view.advanceBookmark',
+            title: 'Advance Bookmark',
+            category: 'JJ View',
+            icon: '$(bookmark)',
+        },
+        {
+            command: 'jj-view.advanceBookmarkAndUpload',
+            title: 'Advance Bookmark & Upload',
+            category: 'JJ View',
+            icon: '$(cloud-upload)',
+        },
+        {
+            command: 'jj-view.upload',
+            title: 'Upload',
+            category: 'JJ View',
+            icon: '$(cloud-upload)',
+        },
+        {
+            command: 'jj-view.uploadStack',
+            title: 'Upload Stack',
+            category: 'JJ View',
+            icon: '$(cloud-upload)',
+        },
+        {
+            command: 'jj-view.pushRef',
+            title: 'Push',
+            category: 'JJ View',
+            icon: '$(cloud-upload)',
+        },
+        {
+            command: 'jj-view.pushRefToRemote',
+            title: 'Push to Remote...',
+            category: 'JJ View',
+            icon: '$(cloud-upload)',
+        },
+        {
+            command: 'jj-view.renameBookmark',
+            title: 'Rename Bookmark...',
+            category: 'JJ View',
+            icon: '$(edit)',
+        },
+        {
+            command: 'jj-view.forgetRef',
+            title: 'Forget',
+            category: 'JJ View',
+            icon: '$(close)',
+        },
+        {
+            command: 'jj-view.deleteTag',
+            title: 'Delete Tag',
+            category: 'JJ View',
+            icon: '$(trash)',
+        },
+        {
             command: 'jj-view.sync',
             title: 'Sync',
             category: 'JJ View',
             icon: '$(sync)',
         },
         {
+            command: 'jj-view.deleteBookmark',
+            title: 'Delete Bookmark',
+            category: 'JJ View',
+            icon: '$(trash)',
+        },
+        {
+            command: 'jj-view.absorb',
+            title: 'Absorb',
+            category: 'JJ View',
+            icon: '$(magnet)',
+        },
+        {
+            command: 'jj-view.showMultiFileDiff',
+            title: 'Show Multi-File Diff',
+            category: 'JJ View',
+            icon: '$(diff-multiple)',
+        },
+        {
+            command: 'jj-view.compareWithUploaded',
+            title: 'Compare with Uploaded Revision',
+            category: 'JJ View',
+            icon: '$(diff)',
+        },
+        {
             command: 'jj-view.workspaceAdd',
             title: 'Add Workspace',
             category: 'JJ View',
             icon: '$(jj-icon-workspace-add)',
+        },
+        {
+            command: 'jj-view.workspaceRefresh',
+            title: 'Refresh Workspace',
+            category: 'JJ View',
+            icon: '$(refresh)',
+        },
+        {
+            command: 'jj-view.workspaceUpdateStale',
+            title: 'Update Stale Workspace',
+            category: 'JJ View',
+            icon: '$(warning)',
+        },
+        {
+            command: 'jj-view.workspaceForget',
+            title: 'Forget Workspace',
+            category: 'JJ View',
+            icon: '$(close)',
+        },
+        {
+            command: 'jj-view.workspaceDelete',
+            title: 'Delete Workspace Directory',
+            category: 'JJ View',
+            icon: '$(trash)',
+        },
+        {
+            command: 'jj-view.workspaceOpenInCurrentWindow',
+            title: 'Open in Current Window',
+            category: 'JJ View',
+            icon: '$(window)',
+        },
+        {
+            command: 'jj-view.workspaceOpenInNewWindow',
+            title: 'Open in New Window',
+            category: 'JJ View',
+            icon: '$(empty-window)',
+        },
+        {
+            command: 'jj-view.hideCommitAction.newChild',
+            title: "Hide 'New Child'",
+            category: 'JJ View',
+        },
+        {
+            command: 'jj-view.hideCommitAction.edit',
+            title: "Hide 'Edit'",
+            category: 'JJ View',
+        },
+        {
+            command: 'jj-view.hideCommitAction.squash',
+            title: "Hide 'Squash'",
+            category: 'JJ View',
         },
         {
             command: 'jj-view.showProcessMonitor',
@@ -263,6 +520,51 @@ export const DEFAULT_PACKAGE_JSON_CONTRIBUTES: PackageJsonContributes = {
         {
             command: 'jj-view.clearProcessHistory',
             title: 'Clear Process Monitor History',
+            category: 'JJ View',
+        },
+        {
+            command: 'jj-view.hideCommitAction.abandon',
+            title: "Hide 'Abandon'",
+            category: 'JJ View',
+        },
+        {
+            command: 'jj-view.toggleCommitAction.newChild.on',
+            title: '● New Child',
+            category: 'JJ View',
+        },
+        {
+            command: 'jj-view.toggleCommitAction.newChild.off',
+            title: '○ New Child',
+            category: 'JJ View',
+        },
+        {
+            command: 'jj-view.toggleCommitAction.edit.on',
+            title: '● Edit',
+            category: 'JJ View',
+        },
+        {
+            command: 'jj-view.toggleCommitAction.edit.off',
+            title: '○ Edit',
+            category: 'JJ View',
+        },
+        {
+            command: 'jj-view.toggleCommitAction.squash.on',
+            title: '● Squash',
+            category: 'JJ View',
+        },
+        {
+            command: 'jj-view.toggleCommitAction.squash.off',
+            title: '○ Squash',
+            category: 'JJ View',
+        },
+        {
+            command: 'jj-view.toggleCommitAction.abandon.on',
+            title: '● Abandon',
+            category: 'JJ View',
+        },
+        {
+            command: 'jj-view.toggleCommitAction.abandon.off',
+            title: '○ Abandon',
             category: 'JJ View',
         },
         {
@@ -350,7 +652,6 @@ export const DEFAULT_PACKAGE_JSON_CONTRIBUTES: PackageJsonContributes = {
         },
     ],
     menus: {
-        ...graph.menus,
         commandPalette: [
             { command: 'jj-view.copyName', when: 'false' },
             { command: 'jj-view.copyWorkspacePath', when: 'false' },
@@ -735,6 +1036,278 @@ export const DEFAULT_PACKAGE_JSON_CONTRIBUTES: PackageJsonContributes = {
                 command: 'jj-view.copyRemoteFileUrl',
                 group: '7_remote@2',
                 when: 'scmResourceState =~ /\\bjj\\.resource\\./',
+            },
+        ],
+        'webview/context': [
+            {
+                command: 'jj-view.copyName',
+                when: 'copyName',
+                group: 'clipboard@1',
+            },
+            {
+                command: 'jj-view.copyWorkspacePath',
+                when: "webviewSection == 'workspace' && workspacePath",
+                group: 'clipboard@2',
+            },
+            {
+                command: 'jj-view.describe',
+                when: "webviewSection == 'commit' && jj.canDescribe",
+                group: '2_edit@5',
+            },
+            {
+                command: 'jj-view.abandonDescendants',
+                when: "webviewSection == 'commit' && jj.canAbandonDescendants",
+                group: '4_changes@3',
+            },
+            {
+                command: 'jj-view.squashDescendants',
+                when: "webviewSection == 'commit' && jj.canSquashDescendants",
+                group: '4_changes@4',
+            },
+            {
+                command: 'jj-view.hideCommitAction.describe',
+                when: "webviewSection == 'commitAction' && jj.actionId == 'describe' && jj.describeVisible",
+                group: '9_visibility_1_hide',
+            },
+            {
+                command: 'jj-view.toggleCommitAction.describe.on',
+                when: "(webviewSection == 'commitAction' || webviewSection == 'commitActions') && jj.commitActionVisible.describe",
+                group: '9_visibility_2_toggle@5',
+            },
+            {
+                command: 'jj-view.toggleCommitAction.describe.off',
+                when: "(webviewSection == 'commitAction' || webviewSection == 'commitActions') && !jj.commitActionVisible.describe",
+                group: '9_visibility_2_toggle@5',
+            },
+            {
+                command: 'jj-view.workspaceRefresh',
+                when: "webviewSection == 'workspace'",
+                group: '0_refresh@1',
+            },
+            {
+                command: 'jj-view.workspaceUpdateStale',
+                when: "webviewSection == 'workspace' && workspaceStale",
+                group: '0_refresh@0',
+            },
+            {
+                command: 'jj-view.workspaceForget',
+                when: "webviewSection == 'workspace'",
+                group: '1_workspace@1',
+            },
+            {
+                command: 'jj-view.workspaceDelete',
+                when: "webviewSection == 'workspace'",
+                group: '1_workspace@2',
+            },
+            {
+                command: 'jj-view.workspaceOpenInCurrentWindow',
+                when: "webviewSection == 'workspace'",
+                group: '2_workspace@1',
+            },
+            {
+                command: 'jj-view.workspaceOpenInNewWindow',
+                when: "webviewSection == 'workspace'",
+                group: '2_workspace@2',
+            },
+            {
+                command: 'jj-view.showMultiFileDiff',
+                when: "webviewSection == 'commit'",
+                group: '1_diff@1',
+            },
+            {
+                command: 'jj-view.compareWithWorkingCopy',
+                when: "webviewSection == 'commit' && !jj.isCurrentWorkingCopy",
+                group: '1_diff@2',
+            },
+            {
+                command: 'jj-view.compareWithUploaded',
+                when: "webviewSection == 'commit' && jj.canCompareWithUploaded",
+                group: '1_diff@3',
+            },
+            {
+                command: 'jj-view.new',
+                when: "webviewSection == 'commit' && jj.canNewChild",
+                group: '2_edit@1',
+            },
+            {
+                command: 'jj-view.newBefore',
+                when: "webviewSection == 'commit' && jj.canNewBefore",
+                group: '2_edit@2',
+            },
+            {
+                command: 'jj-view.newAfter',
+                when: "webviewSection == 'commit' && jj.canNewAfter",
+                group: '2_edit@3',
+            },
+            {
+                command: 'jj-view.edit',
+                when: "webviewSection == 'commit' && jj.canEdit",
+                group: '2_edit@4',
+            },
+            {
+                command: 'jj-view.duplicate',
+                when: "webviewSection == 'commit' && jj.canDuplicate",
+                group: '4_changes@1',
+            },
+            {
+                command: 'jj-view.revert',
+                when: "webviewSection == 'commit' && jj.canRevert",
+                group: '4_changes@1.1',
+            },
+            {
+                command: 'jj-view.abandon',
+                when: "webviewSection == 'commit' && jj.canAbandon",
+                group: '4_changes@2',
+            },
+            {
+                command: 'jj-view.absorb',
+                when: "webviewSection == 'commit' && jj.canAbsorb",
+                group: '4_changes@3',
+            },
+            {
+                command: 'jj-view.squashRevisionIntoParentKeepMessage',
+                when: "webviewSection == 'commit' && jj.canSquash",
+                group: '4_changes@4',
+            },
+            {
+                command: 'jj-view.squashRevisionIntoAncestorKeepMessage',
+                when: "webviewSection == 'commit' && jj.canSquash",
+                group: '4_changes@5',
+            },
+            {
+                command: 'jj-view.upload',
+                when: "webviewSection == 'commit' && jj.canUpload",
+                group: '3_bookmark@2',
+            },
+            {
+                command: 'jj-view.uploadStack',
+                when: "webviewSection == 'commit' && jj.canUpload && !config.jj-view.alwaysUploadStack && jj.codeForgeProvider != 'gerrit' && jj.codeForgeUploadModel != 'revision'",
+                group: '3_bookmark@3',
+            },
+            {
+                command: 'jj-view.rebaseOntoSelected',
+                when: "webviewSection == 'commit' && jj.canRebaseOnto",
+                group: '5_rebase@1',
+            },
+            {
+                command: 'jj-view.newMergeChange',
+                when: "webviewSection == 'commit' && jj.canMerge",
+                group: '5_rebase@2',
+            },
+            {
+                command: 'jj-view.createTag',
+                when: "webviewSection == 'commit'",
+                group: '3_bookmark@1.1',
+            },
+            {
+                command: 'jj-view.simplifyParents',
+                when: "webviewSection == 'commit' && jj.canSimplifyParents",
+                group: '5_rebase@3',
+            },
+            {
+                command: 'jj-view.setBookmark',
+                when: "webviewSection == 'commit'",
+                group: '3_bookmark@1',
+            },
+            {
+                command: 'jj-view.advanceBookmark',
+                when: "webviewSection == 'commit'",
+                group: '3_bookmark@1.5',
+            },
+            {
+                command: 'jj-view.advanceBookmarkAndUpload',
+                when: "webviewSection == 'commit' && jj.canUpload",
+                group: '3_bookmark@1.6',
+            },
+            {
+                command: 'jj-view.pushRef',
+                when: "(webviewSection == 'jj.bookmark' && !isRemoteBookmark) || (webviewSection == 'jj.tag' && !isRemoteTag)",
+                group: '2_push@1',
+            },
+            {
+                command: 'jj-view.pushRefToRemote',
+                when: "(webviewSection == 'jj.bookmark' && !isRemoteBookmark) || (webviewSection == 'jj.tag' && !isRemoteTag)",
+                group: '2_push@2',
+            },
+            {
+                command: 'jj-view.renameBookmark',
+                when: "webviewSection == 'jj.bookmark' && !isRemoteBookmark",
+                group: '3_ref@1',
+            },
+            {
+                command: 'jj-view.forgetRef',
+                when: "(webviewSection == 'jj.bookmark' && !isRemoteBookmark) || (webviewSection == 'jj.tag' && !isRemoteTag)",
+                group: '3_ref@2',
+            },
+            {
+                command: 'jj-view.deleteTag',
+                when: "webviewSection == 'jj.tag' && !isRemoteTag",
+                group: '3_ref@3',
+            },
+            {
+                command: 'jj-view.deleteBookmark',
+                when: "webviewSection == 'jj.bookmark' && !isRemoteBookmark",
+                group: '3_ref@3',
+            },
+            {
+                command: 'jj-view.hideCommitAction.newChild',
+                when: "webviewSection == 'commitAction' && jj.actionId == 'newChild' && jj.newChildVisible",
+                group: '9_visibility_1_hide',
+            },
+            {
+                command: 'jj-view.hideCommitAction.edit',
+                when: "webviewSection == 'commitAction' && jj.actionId == 'edit' && jj.editVisible",
+                group: '9_visibility_1_hide',
+            },
+            {
+                command: 'jj-view.hideCommitAction.squash',
+                when: "webviewSection == 'commitAction' && jj.actionId == 'squash' && jj.squashVisible",
+                group: '9_visibility_1_hide',
+            },
+            {
+                command: 'jj-view.hideCommitAction.abandon',
+                when: "webviewSection == 'commitAction' && jj.actionId == 'abandon' && jj.abandonVisible",
+                group: '9_visibility_1_hide',
+            },
+            {
+                command: 'jj-view.toggleCommitAction.newChild.on',
+                when: "(webviewSection == 'commitAction' || webviewSection == 'commitActions') && jj.commitActionVisible.newChild",
+                group: '9_visibility_2_toggle@1',
+            },
+            {
+                command: 'jj-view.toggleCommitAction.newChild.off',
+                when: "(webviewSection == 'commitAction' || webviewSection == 'commitActions') && !jj.commitActionVisible.newChild",
+                group: '9_visibility_2_toggle@1',
+            },
+            {
+                command: 'jj-view.toggleCommitAction.edit.on',
+                when: "(webviewSection == 'commitAction' || webviewSection == 'commitActions') && jj.commitActionVisible.edit",
+                group: '9_visibility_2_toggle@2',
+            },
+            {
+                command: 'jj-view.toggleCommitAction.edit.off',
+                when: "(webviewSection == 'commitAction' || webviewSection == 'commitActions') && !jj.commitActionVisible.edit",
+                group: '9_visibility_2_toggle@2',
+            },
+            {
+                command: 'jj-view.toggleCommitAction.squash.on',
+                when: "(webviewSection == 'commitAction' || webviewSection == 'commitActions') && jj.commitActionVisible.squash",
+                group: '9_visibility_2_toggle@3',
+            },
+            {
+                command: 'jj-view.toggleCommitAction.squash.off',
+                when: "(webviewSection == 'commitAction' || webviewSection == 'commitActions') && !jj.commitActionVisible.squash",
+                group: '9_visibility_2_toggle@3',
+            },
+            {
+                command: 'jj-view.toggleCommitAction.abandon.on',
+                when: "(webviewSection == 'commitAction' || webviewSection == 'commitActions') && jj.commitActionVisible.abandon",
+                group: '9_visibility_2_toggle@4',
+            },
+            {
+                command: 'jj-view.toggleCommitAction.abandon.off',
+                when: "(webviewSection == 'commitAction' || webviewSection == 'commitActions') && !jj.commitActionVisible.abandon",
+                group: '9_visibility_2_toggle@4',
             },
         ],
         'editor/title': [

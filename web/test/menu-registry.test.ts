@@ -5,38 +5,14 @@
 
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { GRAPH_MENU_ID } from '../../src/core/menu/graph-menu-contributions';
-import { MenuRegistry, parseMenuGroup, resolveIconClass } from '../../src/core/menu/menu-registry';
-import type { PackageJsonContributes } from '../../src/core/menu/menu-types';
 import { ContextKeyService } from '../src/menu/context-key-service';
-import { DEFAULT_PACKAGE_JSON_CONTRIBUTES } from '../src/menu/default-menus';
-
-const manifest = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')) as {
-    contributes: PackageJsonContributes;
-};
-
-describe('Shared graph menus', () => {
-    it('uses the extension manifest for standalone rules and command metadata', () => {
-        const contributions = manifest.contributes.menus?.[GRAPH_MENU_ID];
-        expect(contributions?.length).toBeGreaterThan(0);
-        expect(DEFAULT_PACKAGE_JSON_CONTRIBUTES.menus?.[GRAPH_MENU_ID]).toEqual(contributions);
-
-        const registry = new MenuRegistry(DEFAULT_PACKAGE_JSON_CONTRIBUTES);
-        for (const { command } of contributions ?? []) {
-            const metadata = manifest.contributes.commands?.find((entry) => entry.command === command);
-            const actual = registry.getCommand(command);
-            expect(metadata).toBeDefined();
-            expect(actual).toBeDefined();
-            expect([actual?.title, actual?.category, actual?.icon]).toEqual([
-                metadata?.title,
-                metadata?.category,
-                metadata?.icon,
-            ]);
-        }
-    });
-});
+import { MenuRegistry, parseMenuGroup, resolveIconClass } from '../src/menu/menu-registry';
+import type { PackageJsonContributes } from '../src/menu/menu-types';
 
 describe('Native SCM folder menus', () => {
+    const manifest = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')) as {
+        contributes: PackageJsonContributes;
+    };
     const registry = new MenuRegistry(manifest.contributes);
 
     it.each([
@@ -160,7 +136,7 @@ describe('MenuRegistry & Icon Resolution', () => {
     });
 
     it('resolves scm/title inline actions filtered by context keys', () => {
-        const registry = new MenuRegistry(DEFAULT_PACKAGE_JSON_CONTRIBUTES);
+        const registry = new MenuRegistry();
         const context = new ContextKeyService();
 
         // Default state: scmProviderCount is 1, so focusRepository should not be visible
@@ -181,7 +157,7 @@ describe('MenuRegistry & Icon Resolution', () => {
     });
 
     it('resolves scm/resourceGroup/context inline actions matching capability flags', () => {
-        const registry = new MenuRegistry(DEFAULT_PACKAGE_JSON_CONTRIBUTES);
+        const registry = new MenuRegistry();
         const rootContext = new ContextKeyService();
 
         // Working Copy group with allowShowMultiFileDiff, allowAbandon, allowSquash
@@ -213,7 +189,7 @@ describe('MenuRegistry & Icon Resolution', () => {
     });
 
     it('resolves scm/resourceGroup/context non-inline keep-message squash actions when allowSquash is set', () => {
-        const registry = new MenuRegistry(DEFAULT_PACKAGE_JSON_CONTRIBUTES);
+        const registry = new MenuRegistry();
         const rootContext = new ContextKeyService();
 
         const allowSquashContext = rootContext.createScoped({
@@ -236,7 +212,7 @@ describe('MenuRegistry & Icon Resolution', () => {
     });
 
     it('resolves webview/context keep-message squash actions under 4_changes when jj.canSquash is true', () => {
-        const registry = new MenuRegistry(DEFAULT_PACKAGE_JSON_CONTRIBUTES);
+        const registry = new MenuRegistry();
         const rootContext = new ContextKeyService();
 
         const squashableCommit = rootContext.createScoped({
@@ -251,8 +227,8 @@ describe('MenuRegistry & Icon Resolution', () => {
         expect(changesGroup?.items.map((i) => i.command)).toEqual([
             'jj-view.duplicate',
             'jj-view.abandon',
-            'jj-view.squashRevisionIntoParentKeepMessage',
             'jj-view.absorb',
+            'jj-view.squashRevisionIntoParentKeepMessage',
             'jj-view.squashRevisionIntoAncestorKeepMessage',
         ]);
 
@@ -267,7 +243,7 @@ describe('MenuRegistry & Icon Resolution', () => {
     });
 
     it('resolves scm/resourceState/context actions toggling openFile and openChanges based on openDiffOnClick', () => {
-        const registry = new MenuRegistry(DEFAULT_PACKAGE_JSON_CONTRIBUTES);
+        const registry = new MenuRegistry();
         const rootContext = new ContextKeyService();
 
         // Case A: openDiffOnClick is true
@@ -301,7 +277,7 @@ describe('MenuRegistry & Icon Resolution', () => {
     });
 
     it('resolves context menu groups with getContextActions', () => {
-        const registry = new MenuRegistry(DEFAULT_PACKAGE_JSON_CONTRIBUTES);
+        const registry = new MenuRegistry();
         const rootContext = new ContextKeyService();
         rootContext.set('jj.openDiffOnClick', true);
         const itemContext = rootContext.createScoped({
@@ -334,7 +310,7 @@ describe('MenuRegistry & Icon Resolution', () => {
     });
 
     it('resolves view/title inline actions for log view including workspaceAdd', () => {
-        const registry = new MenuRegistry(DEFAULT_PACKAGE_JSON_CONTRIBUTES);
+        const registry = new MenuRegistry();
         const rootContext = new ContextKeyService();
         const logContext = rootContext.createScoped({ view: 'jj-view.logView' });
 
@@ -356,7 +332,7 @@ describe('MenuRegistry & Icon Resolution', () => {
         expect(syncAction?.iconClass).toBe('codicon codicon-sync');
     });
     it('resolves jj-view.simplifyParents in webview/context based on jj.canSimplifyParents', () => {
-        const registry = new MenuRegistry(DEFAULT_PACKAGE_JSON_CONTRIBUTES);
+        const registry = new MenuRegistry();
         const cmd = registry.getCommand('jj-view.simplifyParents');
         expect(cmd).toEqual({
             command: 'jj-view.simplifyParents',
@@ -385,7 +361,7 @@ describe('MenuRegistry & Icon Resolution', () => {
     });
 
     it('resolves jj-view.restoreFileFrom in editor/title/context and editor/context for file scheme only', () => {
-        const registry = new MenuRegistry(DEFAULT_PACKAGE_JSON_CONTRIBUTES);
+        const registry = new MenuRegistry();
         const rootContext = new ContextKeyService();
 
         const cmd = registry.getCommand('jj-view.restoreFileFrom');
@@ -425,7 +401,7 @@ describe('MenuRegistry & Icon Resolution', () => {
     });
 
     it('resolves toggle diff editability commands for jj-view and jj-edit in editor/title, editor/title/context, and commandPalette', () => {
-        const registry = new MenuRegistry(DEFAULT_PACKAGE_JSON_CONTRIBUTES);
+        const registry = new MenuRegistry();
         const rootContext = new ContextKeyService();
 
         const viewContext = rootContext.createScoped({ resourceScheme: 'jj-view' });
@@ -460,7 +436,7 @@ describe('MenuRegistry & Icon Resolution', () => {
     });
 
     it('resolves jj-view.openFileOnRemote and jj-view.copyRemoteFileUrl across menus', () => {
-        const registry = new MenuRegistry(DEFAULT_PACKAGE_JSON_CONTRIBUTES);
+        const registry = new MenuRegistry();
         const rootContext = new ContextKeyService();
 
         const noRepoEditor = rootContext.createScoped({ resourceScheme: 'file' });

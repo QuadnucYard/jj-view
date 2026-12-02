@@ -13,7 +13,7 @@ import {
     clickScmAction,
     focusJJLog,
     focusSCM,
-    rightClickGraphAndSelect,
+    rightClickAndSelect,
     SCM_ACTIONS,
     test,
     waitForLogCommitRow,
@@ -497,7 +497,7 @@ test.describe('Multi-File Diff Modified vs Renamed (#655)', () => {
             });
             await focusJJLog(page);
             const initialRow = await waitForLogCommitRow(page, { changeId: commits.initial.changeId }, repo);
-            await rightClickGraphAndSelect(page, initialRow, 'Compare All Files with Revision...');
+            await rightClickAndSelect(page, initialRow, 'Compare All Files with Revision...');
             await waitForTab(page, /Compare .* with Working Copy/);
             await waitForVisibleMultiDiff(page);
             await expectMultiDiffEntryStates(page, [

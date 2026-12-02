@@ -3,7 +3,6 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 import { describe, expect, it } from 'vitest';
-import type { MenuRegistry } from '../../../src/core/menu/menu-registry';
 import type { JjResourceState } from '../../../src/core/scm-resource-state';
 import { Uri } from '../../../src/core/uri-utils';
 import {
@@ -12,6 +11,7 @@ import {
     unpackContextPayload,
 } from '../../src/app/context-menu-controller.svelte';
 import { ContextKeyService } from '../../src/menu/context-key-service';
+import type { MenuRegistry } from '../../src/menu/menu-registry';
 import { createMock } from '../test-mock';
 
 describe('context-menu-controller', () => {
