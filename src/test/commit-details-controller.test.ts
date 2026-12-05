@@ -16,7 +16,7 @@ import {
 } from '../core/host/ipc/commit-details-schemas';
 import { resolveRepository } from '../core/host/ui-helpers';
 import { JjRepositoryManager } from '../core/jj-repository-manager';
-import { Uri } from '../core/uri-utils';
+import { normalizeDriveLetter, Uri } from '../core/uri-utils';
 import { FakeHostEnvironment } from './fake-host-environment';
 import { createMockWebviewClient, type MockWebviewClient } from './mock-webview-client';
 import { TestRepo } from './test-repo';
@@ -1333,6 +1333,16 @@ describe('CommitDetailsController Domain Unit Tests', () => {
         } finally {
             populateSpy.mockRestore();
         }
+    });
+
+    test('copies paths using the checkout held by the details controller', async () => {
+        await controller.handleMessage({ type: 'copyPath', payload: { path: 'src/nested', format: 'absolute' } });
+        expect(normalizeDriveLetter(fakeHost.nav.clipboardText)).toBe(
+            normalizeDriveLetter(path.join(testRepo.path, 'src/nested')),
+        );
+
+        await controller.handleMessage({ type: 'copyPath', payload: { path: 'src/nested', format: 'relative' } });
+        expect(fakeHost.nav.clipboardText).toBe('src/nested');
     });
 
     test('dispatches openFileOnRemote and copyRemoteFileUrl from file context menu messages', async () => {

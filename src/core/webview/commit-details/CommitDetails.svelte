@@ -23,6 +23,7 @@ import {
     type ChangedFileNode,
     fileBasename,
     isDirectoryCollapsed,
+    isVisibleDirectory,
     visibleTreeFiles,
 } from './changed-files-tree';
 
@@ -66,6 +67,7 @@ interface Props {
     onSplitFiles?: (paths: string[], placement: 'before' | 'after') => void;
     onOpenFileOnRemote?: (file: JjStatusEntry) => void;
     onCopyRemoteFileUrl?: (file: JjStatusEntry) => void;
+    onCopyPath?: (path: string, format: 'absolute' | 'relative') => void;
 }
 
 let {
@@ -107,6 +109,7 @@ let {
     onSplitFiles,
     onOpenFileOnRemote,
     onCopyRemoteFileUrl,
+    onCopyPath,
 }: Props = $props();
 
 const [idPart, offsetPart] = $derived(changeId.split('/'));
@@ -135,7 +138,7 @@ let menuEl = $state<HTMLDivElement | null>(null);
 
 let selectedPaths = $state<Set<string>>(new Set());
 let selectionAnchor = $state<string | null>(null);
-let contextMenu = $state<{ x: number; y: number; file: JjStatusEntry; treeMode: boolean } | null>(null);
+let contextMenu = $state<{ x: number; y: number; path: string; file?: JjStatusEntry; treeMode: boolean } | null>(null);
 let menuPosX = $state(0);
 let menuPosY = $state(0);
 let prevSelectionChangeId = $state(untrack(() => changeId));
@@ -519,6 +522,8 @@ function closeContextMenu(restoreFocus = false): void {
 $effect(() => {
     const currentChangeId = changeId;
     const currentFiles = visibleFiles;
+    const currentTree = fileTree;
+    const currentCollapsed = collapsedFolders;
     const usingTree = treeMode;
     untrack(() => {
         if (prevSelectionChangeId !== currentChangeId) {
@@ -540,13 +545,25 @@ $effect(() => {
         if (selectionAnchor !== null && !currentFiles.some((file) => file.path === selectionAnchor)) {
             selectionAnchor = null;
         }
-        if (contextMenu) {
-            const updatedFile = currentFiles.find((f) => f.path === contextMenu?.file.path);
-            if (!updatedFile || contextMenu.treeMode !== usingTree) {
+        const menu = contextMenu;
+        if (!menu) {
+            return;
+        }
+        if (menu.treeMode !== usingTree) {
+            closeContextMenu();
+            return;
+        }
+        if (!menu.file) {
+            if (!isVisibleDirectory(currentTree, currentCollapsed, menu.path)) {
                 closeContextMenu();
-            } else if (updatedFile.status !== contextMenu.file.status) {
-                contextMenu = { ...contextMenu, file: updatedFile };
             }
+            return;
+        }
+        const updatedFile = currentFiles.find((f) => f.path === menu.path);
+        if (!updatedFile) {
+            closeContextMenu();
+        } else if (updatedFile.status !== menu.file.status) {
+            contextMenu = { ...menu, file: updatedFile };
         }
     });
 });
@@ -632,16 +649,28 @@ function handleFileClick(e: MouseEvent, file: JjStatusEntry): void {
 }
 
 function handleFileContextMenu(e: MouseEvent, file: JjStatusEntry): void {
-    e.preventDefault();
-    e.stopPropagation();
     if (!selectedPaths.has(file.path)) {
         selectedPaths = new Set([file.path]);
         selectionAnchor = file.path;
     }
+    openPathContextMenu(e, file.path, file);
+}
+
+function openPathContextMenu(e: MouseEvent, path: string, file?: JjStatusEntry): void {
+    e.preventDefault();
+    e.stopPropagation();
     menuPosX = e.clientX;
     menuPosY = e.clientY;
     menuOpenerEl = e.currentTarget instanceof HTMLElement ? e.currentTarget : null;
-    contextMenu = { x: e.clientX, y: e.clientY, file, treeMode };
+    contextMenu = { x: e.clientX, y: e.clientY, path, file, treeMode };
+}
+
+function triggerCopyPath(format: 'absolute' | 'relative'): void {
+    const path = contextMenu?.path;
+    closeContextMenu();
+    if (path !== undefined) {
+        onCopyPath?.(path, format);
+    }
 }
 
 function triggerRemoteFileAction(action: 'open' | 'copy'): void {
@@ -1079,6 +1108,7 @@ function getFileStatusLabel(status: JjStatusEntry['status']): string {
                             aria-expanded={!collapsed}
                             title={node.paths[node.paths.length - 1]}
                             onclick={() => onSetChangedFilesFolderCollapsed?.(node.paths, !collapsed)}
+                            oncontextmenu={(e) => openPathContextMenu(e, node.paths[node.paths.length - 1])}
                         >
                             <span class="codicon codicon-chevron-{collapsed ? 'right' : 'down'} tree-twistie" aria-hidden="true"></span>
                             <span class="codicon codicon-{collapsed ? 'folder' : 'folder-opened'} file-icon" aria-hidden="true"></span>
@@ -1163,24 +1193,45 @@ function getFileStatusLabel(status: JjStatusEntry['status']): string {
             style={`left: ${menuPosX}px; top: ${menuPosY}px;`}
             oncontextmenu={(e) => e.preventDefault()}
         >
-            {#if !isImmutable}
+            {#if contextMenu.file}
+                {#if !isImmutable}
+                    <button
+                        type="button"
+                        class="details-menu-item"
+                        role="menuitem"
+                        data-testid="details-split-before"
+                        onclick={() => triggerSplit('before')}
+                    >
+                        {t('Split into New Change Before')}
+                    </button>
+                    <button
+                        type="button"
+                        class="details-menu-item"
+                        role="menuitem"
+                        data-testid="details-split-after"
+                        onclick={() => triggerSplit('after')}
+                    >
+                        {t('Split into New Change After')}
+                    </button>
+                    <div class="details-menu-separator" role="separator"></div>
+                {/if}
                 <button
                     type="button"
                     class="details-menu-item"
                     role="menuitem"
-                    data-testid="details-split-before"
-                    onclick={() => triggerSplit('before')}
+                    data-testid="details-open-file-on-remote"
+                    onclick={() => triggerRemoteFileAction('open')}
                 >
-                    {t('Split into New Change Before')}
+                    {t('Open File on Remote')}
                 </button>
                 <button
                     type="button"
                     class="details-menu-item"
                     role="menuitem"
-                    data-testid="details-split-after"
-                    onclick={() => triggerSplit('after')}
+                    data-testid="details-copy-remote-file-url"
+                    onclick={() => triggerRemoteFileAction('copy')}
                 >
-                    {t('Split into New Change After')}
+                    {t('Copy Remote File Link')}
                 </button>
                 <div class="details-menu-separator" role="separator"></div>
             {/if}
@@ -1188,19 +1239,17 @@ function getFileStatusLabel(status: JjStatusEntry['status']): string {
                 type="button"
                 class="details-menu-item"
                 role="menuitem"
-                data-testid="details-open-file-on-remote"
-                onclick={() => triggerRemoteFileAction('open')}
+                onclick={() => triggerCopyPath('absolute')}
             >
-                {t('Open File on Remote')}
+                {t('Copy Path')}
             </button>
             <button
                 type="button"
                 class="details-menu-item"
                 role="menuitem"
-                data-testid="details-copy-remote-file-url"
-                onclick={() => triggerRemoteFileAction('copy')}
+                onclick={() => triggerCopyPath('relative')}
             >
-                {t('Copy Remote File Link')}
+                {t('Copy Relative Path')}
             </button>
         </div>
     {/if}

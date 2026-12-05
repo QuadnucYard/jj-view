@@ -4,7 +4,7 @@
  */
 
 import { describe, expect, test } from 'vitest';
-import { copyRelativePathCommand, createCopyRelativePathPayload } from '../../core/commands/copy-relative-path';
+import { copyPathCommand, copyRelativePathCommand, createCopyPathPayload } from '../../core/commands/copy-path';
 import type { JjRepository } from '../../core/jj-repository';
 import { createJjResourceState } from '../../core/scm-resource-state';
 import { Uri } from '../../core/uri-utils';
@@ -22,7 +22,7 @@ describe('copyRelativePathCommand', () => {
         const ctx = new FakeCommandContext(createMock<JjRepository>({ rootUri: root }));
         const state = createJjResourceState({ path: 'src/nested/file name.ts', status }, '@', root.fsPath);
 
-        await copyRelativePathCommand(ctx, createCopyRelativePathPayload([state]));
+        await copyRelativePathCommand(ctx, createCopyPathPayload([state]));
 
         expect(ctx.host.nav.clipboardText).toBe('src/nested/file name.ts');
         expect(ctx.host.nav.filesOpened).toHaveLength(0);
@@ -32,17 +32,14 @@ describe('copyRelativePathCommand', () => {
         const ctx = new FakeCommandContext(createMock<JjRepository>({ rootUri: root }));
         const state = createJjResourceState({ path: 'docs/guide.md', status: 'deleted' }, 'abc123', root.fsPath);
 
-        await copyRelativePathCommand(ctx, createCopyRelativePathPayload([state]));
+        await copyRelativePathCommand(ctx, createCopyPathPayload([state]));
 
         expect(ctx.host.nav.clipboardText).toBe('docs/guide.md');
     });
 
     test('derives the path from the owning repository when relativePath is absent', async () => {
         const ctx = new FakeCommandContext(createMock<JjRepository>({ rootUri: root }));
-        await copyRelativePathCommand(
-            ctx,
-            createCopyRelativePathPayload([{ resourceUri: Uri.joinPath(root, 'src/file.ts') }]),
-        );
+        await copyRelativePathCommand(ctx, createCopyPathPayload([{ resourceUri: Uri.joinPath(root, 'src/file.ts') }]));
 
         expect(ctx.host.nav.clipboardText).toBe('src/file.ts');
     });
@@ -51,8 +48,18 @@ describe('copyRelativePathCommand', () => {
         const ctx = new FakeCommandContext(createMock<JjRepository>({ rootUri: root }));
         ctx.host.nav.clipboardText = 'existing';
 
-        await copyRelativePathCommand(ctx, createCopyRelativePathPayload([]));
+        await copyRelativePathCommand(ctx, createCopyPathPayload([]));
 
         expect(ctx.host.nav.clipboardText).toBe('existing');
     });
+});
+
+test('copies the absolute path of a deleted historical file from its source repository', async () => {
+    const root = Uri.file('/repo');
+    const ctx = new FakeCommandContext(createMock<JjRepository>({ rootUri: Uri.joinPath(root, 'docs') }));
+    const state = createJjResourceState({ path: 'docs/file name.md', status: 'deleted' }, 'abc123', root.fsPath);
+
+    await copyPathCommand(ctx, createCopyPathPayload([state]));
+
+    expect(ctx.host.nav.clipboardText).toBe(root.with({ path: '/repo/docs/file name.md' }).fsPath);
 });

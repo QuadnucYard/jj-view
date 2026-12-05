@@ -38,6 +38,7 @@ export const DEFAULT_PACKAGE_JSON_CONTRIBUTES: PackageJsonContributes = {
         manifestCmd('jj-view.hideCommitAction.describe', 'command.hideCommitAction.describe.title'),
         manifestCmd('jj-view.toggleCommitAction.describe.on', 'command.toggleCommitAction.describe.on.title'),
         manifestCmd('jj-view.toggleCommitAction.describe.off', 'command.toggleCommitAction.describe.off.title'),
+        manifestCmd('jj-view.copyPath', 'command.copyPath.title', '$(copy)'),
         manifestCmd('jj-view.copyRelativePath', 'command.copyRelativePath.title', '$(copy)'),
         manifestCmd('jj-view.copyName', 'command.copyName.title', '$(copy)'),
         manifestCmd('jj-view.copyWorkspacePath', 'command.copyWorkspacePath.title', '$(copy)'),
@@ -210,6 +211,10 @@ export const DEFAULT_PACKAGE_JSON_CONTRIBUTES: PackageJsonContributes = {
             },
             {
                 command: 'jj-view.forgetRef',
+                when: 'false',
+            },
+            {
+                command: 'jj-view.copyPath',
                 when: 'false',
             },
             {
@@ -518,8 +523,13 @@ export const DEFAULT_PACKAGE_JSON_CONTRIBUTES: PackageJsonContributes = {
         ],
         'scm/resourceState/context': [
             {
-                command: 'jj-view.copyRelativePath',
+                command: 'jj-view.copyPath',
                 group: 'clipboard@1',
+                when: 'scmResourceState =~ /\\bjj\\.resource\\./',
+            },
+            {
+                command: 'jj-view.copyRelativePath',
+                group: 'clipboard@2',
                 when: 'scmResourceState =~ /\\bjj\\.resource\\./',
             },
             {

@@ -503,7 +503,25 @@
                 "icon": "$(diff)"
             },
             {
+                "command": "jj-view.copyPath",
+                "title": "%command.copyPath.title%",
+                "category": "JJ View",
+                "icon": "$(copy)"
+            },
+            {
                 "command": "jj-view.copyRelativePath",
+                "title": "%command.copyRelativePath.title%",
+                "category": "JJ View",
+                "icon": "$(copy)"
+            },
+            {
+                "command": "jj-view.copyFolderPath",
+                "title": "%command.copyPath.title%",
+                "category": "JJ View",
+                "icon": "$(copy)"
+            },
+            {
+                "command": "jj-view.copyRelativeFolderPath",
                 "title": "%command.copyRelativePath.title%",
                 "category": "JJ View",
                 "icon": "$(copy)"
@@ -1037,7 +1055,19 @@
                     "when": "false"
                 },
                 {
+                    "command": "jj-view.copyPath",
+                    "when": "false"
+                },
+                {
                     "command": "jj-view.copyRelativePath",
+                    "when": "false"
+                },
+                {
+                    "command": "jj-view.copyFolderPath",
+                    "when": "false"
+                },
+                {
+                    "command": "jj-view.copyRelativeFolderPath",
                     "when": "false"
                 },
                 {
@@ -1639,6 +1669,16 @@
             ],
             "scm/resourceFolder/context": [
                 {
+                    "command": "jj-view.copyFolderPath",
+                    "group": "clipboard@1",
+                    "when": "scmProvider =~ /^jj-/"
+                },
+                {
+                    "command": "jj-view.copyRelativeFolderPath",
+                    "group": "clipboard@2",
+                    "when": "scmProvider =~ /^jj-/"
+                },
+                {
                     "command": "jj-view.restore",
                     "group": "inline@2",
                     "when": "scmProvider =~ /^jj-/"
@@ -1661,8 +1701,13 @@
             ],
             "scm/resourceState/context": [
                 {
-                    "command": "jj-view.copyRelativePath",
+                    "command": "jj-view.copyPath",
                     "group": "clipboard@1",
+                    "when": "scmResourceState =~ /\\bjj\\.resource\\./"
+                },
+                {
+                    "command": "jj-view.copyRelativePath",
+                    "group": "clipboard@2",
                     "when": "scmResourceState =~ /\\bjj\\.resource\\./"
                 },
                 {

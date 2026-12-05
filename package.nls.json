@@ -130,6 +130,7 @@
     "view.processMonitorView.name": "JJ Process Monitor",
     "command.abandonDescendants.title": "Abandon Descendants",
     "command.copyName.title": "Copy Name",
+    "command.copyPath.title": "Copy Path",
     "command.copyRelativePath.title": "Copy Relative Path",
     "command.copyWorkspacePath.title": "Copy Path",
     "command.createTag.title": "Create Tag...",

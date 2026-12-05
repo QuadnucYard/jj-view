@@ -33,7 +33,7 @@ import {
     copyWorkspacePathCommand,
     createCopyBadgePayload,
 } from '../../../src/core/commands/copy-badge';
-import { copyRelativePathCommand, createCopyRelativePathPayload } from '../../../src/core/commands/copy-relative-path';
+import { copyPathCommand, copyRelativePathCommand, createCopyPathPayload } from '../../../src/core/commands/copy-path';
 import { setDescriptionCommand } from '../../../src/core/commands/describe';
 import { describeDialogCommand } from '../../../src/core/commands/describe-dialog';
 import { describePromptCommand } from '../../../src/core/commands/describe-prompt';
@@ -365,7 +365,8 @@ export function registerWebCommands(options: RegisterWebCommandsOptions): void {
     registerWithPayload('jj-view.enableDiffEditing', createToggleDiffEditablePayload, enableDiffEditingCommand);
     registerWithPayload('jj-view.disableDiffEditing', createToggleDiffEditablePayload, disableDiffEditingCommand);
     registerWithPayload('jj-view.openChanges', createOpenChangesPayload, openChangesCommand);
-    registerWithPayload('jj-view.copyRelativePath', createCopyRelativePathPayload, copyRelativePathCommand);
+    registerWithPayload('jj-view.copyPath', createCopyPathPayload, copyPathCommand, { refresh: false });
+    registerWithPayload('jj-view.copyRelativePath', createCopyPathPayload, copyRelativePathCommand, { refresh: false });
     registerWithPayload('jj-view.copyName', createCopyBadgePayload, copyNameCommand);
     registerWithPayload('jj-view.copyWorkspacePath', createCopyBadgePayload, copyWorkspacePathCommand);
     registerWithPayload('jj-view.pickChange', createPickChangePayload, pickChangeCommand, { refresh: false });

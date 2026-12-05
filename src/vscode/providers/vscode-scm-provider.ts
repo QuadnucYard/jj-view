@@ -63,6 +63,12 @@ export class VsCodeScmProvider implements vscode.Disposable {
         );
     }
 
+    public getResourceGroupStates(resource: unknown): readonly vscode.SourceControlResourceState[] | undefined {
+        return [this._workingCopyGroup, this._conflictGroup, ...this._parentGroups].find((group) =>
+            group.resourceStates.some((state) => state === resource),
+        )?.resourceStates;
+    }
+
     get onDidChangeStatus(): vscode.Event<void> {
         return (listener, thisArgs, disposables) => {
             const disposable = this.scmModel.onDidChangeStatus(() => listener.call(thisArgs));

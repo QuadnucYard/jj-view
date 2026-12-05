@@ -5,8 +5,10 @@
 
 import { CoalescingQueue } from '../../utils/coalescing-queue';
 import { toError } from '../../utils/error-utils';
-import type { LoggerChannel } from '../../utils/output-channel';
+import { type LoggerChannel, NO_OP_LOGGER } from '../../utils/output-channel';
 import { computeUnuploadedComparison } from '../commands/compare-with-uploaded';
+import { copyPathCommand, copyRelativePathCommand } from '../commands/copy-path';
+import { BaseCommandContext } from '../host/command-context';
 import { type Disposable, type Event, EventEmitter } from '../host/events';
 import type { HostEnvironment, HostStorage } from '../host/host-environment';
 import {
@@ -833,6 +835,14 @@ export class CommitDetailsController implements Disposable {
                 },
                 copyRemoteFileUrl: async (payload) => {
                     await this._executeRemoteFileCommand('jj-view.copyRemoteFileUrl', payload);
+                },
+                copyPath: async ({ path, format }) => {
+                    if (this._disposed || !this.repo) {
+                        return;
+                    }
+                    const context = new BaseCommandContext(this.repo, this._host, this._logger ?? NO_OP_LOGGER);
+                    const copy = format === 'absolute' ? copyPathCommand : copyRelativePathCommand;
+                    await copy(context, { relativePath: path });
                 },
             },
             {

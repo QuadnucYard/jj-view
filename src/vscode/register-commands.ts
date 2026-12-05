@@ -29,7 +29,7 @@ import { compareAllFilesWithRevisionCommand } from '../core/commands/compare-all
 import { compareFileWithRevisionCommand } from '../core/commands/compare-file-with-revision';
 import { compareWithUploadedCommand } from '../core/commands/compare-with-uploaded';
 import { copyNameCommand, copyWorkspacePathCommand, createCopyBadgePayload } from '../core/commands/copy-badge';
-import { copyRelativePathCommand, createCopyRelativePathPayload } from '../core/commands/copy-relative-path';
+import { copyPathCommand, copyRelativePathCommand, createCopyPathPayload } from '../core/commands/copy-path';
 import { setDescriptionCommand } from '../core/commands/describe';
 import { describeDialogCommand } from '../core/commands/describe-dialog';
 import { describePromptCommand } from '../core/commands/describe-prompt';
@@ -127,6 +127,7 @@ import { createCompareAllFilesWithRevisionPayload } from './payloads/compare-all
 import { createCompareFileWithRevisionPayload } from './payloads/compare-file-with-revision.payload';
 import { createCompareWithUploadedPayload } from './payloads/compare-with-uploaded.payload';
 import { createCompleteSquashRevisionPayload } from './payloads/complete-squash-revision.payload';
+import { copyScmFolderPath, createCopyFolderPathPayload } from './payloads/copy-folder-path.payload';
 import { createDescribePromptPayload, createSetDescriptionPayload } from './payloads/describe.payload';
 import { createShowDetailsPayload } from './payloads/details.payload';
 import { createDiscardChangePayload } from './payloads/discard-change.payload';
@@ -372,7 +373,14 @@ export function registerCommands(options: RegisterCommandsOptions): void {
             disableDiffEditingCommand,
         ),
         registerCommandWithPayload('jj-view.openChanges', createOpenChangesPayload, openChangesCommand),
-        registerCommandWithPayload('jj-view.copyRelativePath', createCopyRelativePathPayload, copyRelativePathCommand),
+        registerCommandWithPayload('jj-view.copyPath', createCopyPathPayload, copyPathCommand),
+        registerCommandWithPayload('jj-view.copyRelativePath', createCopyPathPayload, copyRelativePathCommand),
+        registerCommandWithPayload('jj-view.copyFolderPath', createCopyFolderPathPayload, (ctx, payload) =>
+            copyScmFolderPath(ctx, payload, 'absolute'),
+        ),
+        registerCommandWithPayload('jj-view.copyRelativeFolderPath', createCopyFolderPathPayload, (ctx, payload) =>
+            copyScmFolderPath(ctx, payload, 'relative'),
+        ),
         registerCommandWithPayload('jj-view.copyName', createCopyBadgePayload, copyNameCommand),
         registerCommandWithPayload('jj-view.copyWorkspacePath', createCopyBadgePayload, copyWorkspacePathCommand),
         registerCommandWithPayload('jj-view.pickChange', createPickChangePayload, pickChangeCommand),

@@ -80,6 +80,21 @@ export function isDirectoryCollapsed(paths: readonly string[], collapsed: Readon
     return paths.some((path) => collapsed.has(path));
 }
 
+export function isVisibleDirectory(
+    nodes: readonly ChangedFileNode[],
+    collapsed: ReadonlySet<string>,
+    path: string,
+): boolean {
+    return nodes.some(
+        (node) =>
+            node.kind === 'directory' &&
+            (node.paths.at(-1) === path ||
+                (path.startsWith(`${node.path}/`) &&
+                    !isDirectoryCollapsed(node.paths, collapsed) &&
+                    isVisibleDirectory(node.children, collapsed, path))),
+    );
+}
+
 export function visibleTreeFiles(nodes: readonly ChangedFileNode[], collapsed: ReadonlySet<string>): JjStatusEntry[] {
     const files: JjStatusEntry[] = [];
     function visit(children: readonly ChangedFileNode[]): void {

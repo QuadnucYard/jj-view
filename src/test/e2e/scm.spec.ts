@@ -7,6 +7,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { expect, type Locator } from '@playwright/test';
+import { normalizeDriveLetter } from '../../core/uri-utils';
 import { ScopedSymlink, ScopedTempDir } from '../scoped-helpers';
 import { buildGraph, ROOT_ID, ScopedTestRepo, TestRepo } from '../test-repo';
 import {
@@ -32,6 +33,42 @@ import {
 } from './e2e-helpers';
 
 test.describe('SCM Pane E2E', () => {
+    test('copies file and folder paths from the SCM tree', async ({ vscode }) => {
+        await using repo = new ScopedTestRepo();
+        repo.init();
+        repo.writeFile('src/nested/file name.ts', 'content\n');
+        repo.writeFile('src/nested/other.ts', 'other\n');
+
+        const { page } = await vscode.openWorkspace(repo, { 'scm.compactFolders': false });
+        await focusSCM(page);
+        await vscode.executeCommand('workbench.scm.action.setTreeViewMode');
+
+        const tree = page.locator('.scm-view.tree-view-mode');
+        await expect(tree.getByRole('treeitem', { name: /Working Copy.* · default/ })).toBeVisible();
+        const file = tree.getByRole('treeitem', { name: /file name\.ts/ });
+        const folder = tree.getByRole('treeitem', { name: /^[/\\]?src$/ });
+        const absoluteRoot = normalizeDriveLetter(repo.path);
+        const readClipboard = async () =>
+            normalizeDriveLetter(await vscode.evaluate(async (api) => api.env.clipboard.readText()));
+
+        await vscode.evaluate(async (api) => api.env.clipboard.writeText(''));
+        await file.click({ button: 'right' });
+        await clickContextMenuItem(page, /^Copy Path$/);
+        await expect.poll(readClipboard).toBe(path.join(absoluteRoot, 'src/nested/file name.ts'));
+        await file.click({ button: 'right' });
+        await clickContextMenuItem(page, /^Copy Relative Path$/);
+        await expect.poll(readClipboard).toBe('src/nested/file name.ts');
+
+        await folder.click({ button: 'right' });
+        await clickContextMenuItem(page, /^Copy Path$/);
+        await pickQuickPickItem(page, /^src$/);
+        await expect.poll(readClipboard).toBe(path.join(absoluteRoot, 'src'));
+        await folder.click({ button: 'right' });
+        await clickContextMenuItem(page, /^Copy Relative Path$/);
+        await pickQuickPickItem(page, /^src$/);
+        await expect.poll(readClipboard).toBe('src');
+    });
+
     test('opens workspace-relative SCM tabs across repositories and workspace symlinks', async ({
         vscode,
     }, testInfo) => {

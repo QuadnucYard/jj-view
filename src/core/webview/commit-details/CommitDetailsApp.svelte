@@ -180,6 +180,9 @@ $effect(() => {
                 });
             }
         }}
+        onCopyPath={(path, format) => {
+            void sender.copyPath({ path, format });
+        }}
     />
 {/if}
 

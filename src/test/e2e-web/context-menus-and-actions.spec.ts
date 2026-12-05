@@ -5,16 +5,27 @@
 
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
+import { normalizeDriveLetter } from '../../core/uri-utils';
 import { TestRepo } from '../test-repo';
 import { ARTIFACT_DIR, expect, recordGifFlow, test, waitForScmReady } from './standalone-fixture';
 
 test.describe('Standalone Web Context Menus and Actions', () => {
-    test('should copy the relative path from an SCM item context menu', async ({ page, server, testRepo, context }) => {
+    test('copies paths from SCM and Details context menus', async ({ page, server, testRepo, context }) => {
         testRepo.writeFile('src/nested/file name.ts', 'content\n');
+        testRepo.describe('Copy paths fixture');
+        const pageErrors: string[] = [];
+        page.on('pageerror', (error) => {
+            if (!error.message.includes('agentapi binary not found')) {
+                pageErrors.push(error.message);
+            }
+        });
         await context.grantPermissions(['clipboard-read', 'clipboard-write']);
         await page.goto(server.serverUrl);
         await waitForScmReady(page);
 
+        const absoluteRoot = normalizeDriveLetter(testRepo.path);
+        const readClipboard = async () =>
+            normalizeDriveLetter(await page.evaluate(() => navigator.clipboard.readText()));
         const item = page.locator('[data-testid="scm-group-working-copy"] [data-path="src/nested/file name.ts"]');
         await expect(item).toBeVisible();
         await expect(item.locator('[data-testid="scm-resource-action-jj-view.copyRelativePath"]')).toHaveCount(0);
@@ -24,19 +35,48 @@ test.describe('Standalone Web Context Menus and Actions', () => {
             async (capture) => {
                 await capture();
                 await item.click({ button: 'right' });
-                const action = page.getByTestId('menu-item-jj-view.copyRelativePath');
-                await expect(action).toHaveText('Copy Relative Path');
+                const menu = page.getByTestId('context-menu');
+                const copyPath = menu.getByRole('menuitem', { name: 'Copy Path', exact: true });
+                await expect(copyPath).toBeVisible();
                 await capture();
-                await page.screenshot({ path: path.join(ARTIFACT_DIR, 'copy-relative-path.png') });
-                await action.click();
-                await expect(page.getByTestId('context-menu')).not.toBeVisible();
-                await expect
-                    .poll(() => page.evaluate(() => navigator.clipboard.readText()))
-                    .toBe('src/nested/file name.ts');
+                await page.screenshot({ path: path.join(ARTIFACT_DIR, 'scm-copy-path.png') });
+                await copyPath.click();
+                await expect.poll(readClipboard).toBe(path.join(absoluteRoot, 'src/nested/file name.ts'));
+                await item.click({ button: 'right' });
+                await menu.getByRole('menuitem', { name: 'Copy Relative Path' }).click();
+                await expect.poll(readClipboard).toBe('src/nested/file name.ts');
+
+                await page
+                    .getByTestId('log-content')
+                    .locator('.commit-desc', { hasText: 'Copy paths fixture' })
+                    .click();
+                const details = page.getByTestId('commit-details-view');
+                const detailsMenu = details.getByRole('menu');
+                const file = details.locator('[data-file-path="src/nested/file name.ts"]');
+                await file.click({ button: 'right' });
+                await detailsMenu.getByRole('menuitem', { name: 'Copy Path', exact: true }).click();
+                await expect.poll(readClipboard).toBe(path.join(absoluteRoot, 'src/nested/file name.ts'));
+                await file.click({ button: 'right' });
+                await detailsMenu.getByRole('menuitem', { name: 'Copy Relative Path' }).click();
+                await expect.poll(readClipboard).toBe('src/nested/file name.ts');
+
+                await details.getByRole('button', { name: 'View as Tree' }).click();
+                const folder = details.getByRole('button', { name: 'src/nested', exact: true });
+                await folder.click();
+                await expect(folder).toHaveAttribute('aria-expanded', 'false');
+                await folder.click({ button: 'right' });
+                await expect(detailsMenu.getByRole('menuitem')).toHaveCount(2);
                 await capture();
+                await page.screenshot({ path: path.join(ARTIFACT_DIR, 'details-copy-path.png') });
+                await detailsMenu.getByRole('menuitem', { name: 'Copy Path', exact: true }).click();
+                await expect.poll(readClipboard).toBe(path.join(absoluteRoot, 'src/nested'));
+                await folder.click({ button: 'right' });
+                await detailsMenu.getByRole('menuitem', { name: 'Copy Relative Path' }).click();
+                await expect.poll(readClipboard).toBe('src/nested');
             },
-            { outputPath: path.join(ARTIFACT_DIR, 'copy-relative-path.gif') },
+            { outputPath: path.join(ARTIFACT_DIR, 'copy-paths.gif') },
         );
+        expect(pageErrors).toEqual([]);
     });
 
     test('should create a new revision when clicking the New header button', async ({ page, server, testRepo }) => {
