@@ -23,6 +23,8 @@ interface Props {
     trunkBookmarks?: readonly JjBookmark[];
     now: number;
     workspacesByName?: ReadonlyMap<string, JjWorkspace>;
+    /** Workspace the graph is showing; its chip reads as the current one. */
+    currentWorkspaceName?: string;
     onClick: (modifiers: { multiSelect: boolean; preview?: boolean }) => void;
     onAction: (action: string, payload: ActionPayload) => void;
     isSelected?: boolean;
@@ -43,6 +45,7 @@ let {
     trunkBookmarks,
     now,
     workspacesByName,
+    currentWorkspaceName,
     onClick,
     onAction,
     isSelected = false,
@@ -347,132 +350,28 @@ const trunkBadge = $derived(trunkBookmarks ? getTrunkBadge(commitBookmarkBadges,
             </span>
         {/if}
 
-        <!-- Overlay Actions -->
-        {#if isHovered && !dragManager.isDragging && !(selectionCount > 1)}
-            <div
-                class="hover-actions"
-                data-vscode-context={JSON.stringify({
-                    webviewSection: 'commitActions',
-                    'jj.newChildVisible': visibleActions.newChild,
-                    'jj.editVisible': visibleActions.edit,
-                    'jj.squashVisible': visibleActions.squash,
-                    'jj.abandonVisible': visibleActions.abandon,
-                    'jj.describeVisible': visibleActions.describe,
-                    preventDefaultContextMenuItems: true,
-                })}
-                style:background={isSelected
-                    ? 'linear-gradient(var(--vscode-list-inactiveSelectionBackground), var(--vscode-list-inactiveSelectionBackground)), var(--vscode-sideBar-background)'
-                    : isConflict
-                      ? 'linear-gradient(color-mix(in srgb, transparent, var(--vscode-charts-red) 20%), color-mix(in srgb, transparent, var(--vscode-charts-red) 20%)), var(--vscode-sideBar-background)'
-                      : 'linear-gradient(var(--vscode-list-hoverBackground), var(--vscode-list-hoverBackground)), var(--vscode-sideBar-background)'}
-            >
-                {#if visibleActions.describe}
-                    <IconButton
-                        title={t('Describe')}
-                        icon="codicon-edit"
-                        onClick={(e) => { e.stopPropagation(); onAction('describe', { changeId: commit.change_id }); }}
-                        contextData={{ webviewSection: 'commitAction', 'jj.actionId': 'describe', actionTitle: 'Describe' }}
-                    />
-                {/if}
-                {#if visibleActions.newChild}
-                    <IconButton
-                        title={t('New Child')}
-                        icon="codicon-plus"
-                        onClick={(e) => {
-                            e.stopPropagation();
-                            onAction('newChild', { changeId: commit.change_id });
-                        }}
-                        contextData={{
-                            webviewSection: 'commitAction',
-                            'jj.actionId': 'newChild',
-                            actionTitle: t('New Child'),
-                        }}
-                    />
-                {/if}
-
-                {#if visibleActions.edit}
-                    <IconButton
-                        title={t('Edit Commit')}
-                        icon="codicon-sign-in"
-                        onClick={(e) => {
-                            e.stopPropagation();
-                            onAction('edit', { changeId: commit.change_id });
-                        }}
-                        contextData={{
-                            webviewSection: 'commitAction',
-                            'jj.actionId': 'edit',
-                            actionTitle: t('Edit'),
-                        }}
-                    />
-                {/if}
-
-                {#if visibleActions.squash}
-                    <IconButton
-                        title={t('Squash')}
-                        icon="codicon-arrow-down"
-                        onClick={(e) => {
-                            e.stopPropagation();
-                            onAction('squash', { changeId: commit.change_id });
-                        }}
-                        contextData={{
-                            webviewSection: 'commitAction',
-                            'jj.actionId': 'squash',
-                            actionTitle: t('Squash'),
-                        }}
-                    />
-                {/if}
-
-                {#if visibleActions.abandon}
-                    <IconButton
-                        title={t('Abandon')}
-                        icon="codicon-trash"
-                        onClick={(e) => {
-                            e.stopPropagation();
-                            onAction('abandon', { changeId: commit.change_id });
-                        }}
-                        contextData={{
-                            webviewSection: 'commitAction',
-                            'jj.actionId': 'abandon',
-                            actionTitle: t('Abandon'),
-                        }}
-                    />
-                {/if}
-            </div>
-        {/if}
     </span>
 
     <!-- Right Column: Description, Bookmarks, Code Forge Info -->
     <div class="right-column">
         <!-- Description & Bookmarks -->
         <div class="desc-row">
-            <span
-                class="commit-desc"
-                title={commitTooltip}
-                style:font-weight={isCurrentWorkingCopy ? 'bold' : 'normal'}
-                style:color={isImmutable
-                    ? 'var(--vscode-descriptionForeground)'
-                    : isEmpty
-                      ? 'var(--vscode-testing-iconPassed)'
-                      : !commit.description
-                        ? 'var(--vscode-editorWarning-foreground)'
-                        : 'inherit'}
-                style:font-style={fontStyle}
-            >
-                {#if commit.is_divergent}
-                    <span class="divergent-label">{t('(divergent)')} </span>
-                {/if}
-                {descriptionFirstLine}
-            </span>
-
-            <!-- Right-aligned Bookmarks & Pills -->
+            <!-- Reference chips sit between the change ID and the subject. -->
+            <!-- Display order follows the graph layout lab: workspace, bookmark, tag. -->
             <span class="pills-group">
+                {#each commit.working_copies || [] as workspace (workspace)}
+                    {@const info = workspacesByName?.get(workspace)}
+                    <WorkspacePill
+                        {workspace}
+                        path={info?.path}
+                        stale={info?.stale}
+                        current={workspace === currentWorkspaceName}
+                        age={pillAge}
+                    />
+                {/each}
                 {#if !codeForgeChange}
                     {@render renderBookmarks()}
                 {/if}
-                {#each commit.working_copies || [] as workspace (workspace)}
-                    {@const info = workspacesByName?.get(workspace)}
-                    <WorkspacePill {workspace} path={info?.path} stale={info?.stale} age={pillAge} />
-                {/each}
                 {#each tagBadges as badge (JSON.stringify([badge.ref.name, badge.ref.remote ?? null]))}
                     <DraggableTag tag={badge.ref} syncedRemotes={badge.syncedRemotes} age={pillAge} {dragManager} />
                 {/each}
@@ -492,6 +391,27 @@ const trunkBadge = $derived(trunkBookmarks ? getTrunkBadge(commitBookmarkBadges,
                         {dragManager.activeModifier?.badgeText || t('Drop here')}
                     </span>
                 {/if}
+            </span>
+
+            <span class="desc-area">
+            <span
+                class="commit-desc"
+                title={commitTooltip}
+                style:font-weight={isCurrentWorkingCopy ? 'bold' : 'normal'}
+                style:color={isImmutable
+                    ? 'var(--vscode-descriptionForeground)'
+                    : isEmpty
+                      ? 'var(--vscode-testing-iconPassed)'
+                      : !commit.description
+                        ? 'var(--vscode-editorWarning-foreground)'
+                        : 'inherit'}
+                style:font-style={fontStyle}
+            >
+                {#if commit.is_divergent}
+                    <span class="divergent-label">{t('(divergent)')} </span>
+                {/if}
+                {descriptionFirstLine}
+            </span>
             </span>
         </div>
 
@@ -626,6 +546,98 @@ const trunkBadge = $derived(trunkBookmarks ? getTrunkBadge(commitBookmarkBadges,
             </div>
         {/if}
     </div>
+        <!-- Overlay Actions -->
+        {#if isHovered && !dragManager.isDragging && !(selectionCount > 1)}
+            <div
+                class="hover-actions"
+                data-vscode-context={JSON.stringify({
+                    webviewSection: 'commitActions',
+                    'jj.newChildVisible': visibleActions.newChild,
+                    'jj.editVisible': visibleActions.edit,
+                    'jj.squashVisible': visibleActions.squash,
+                    'jj.abandonVisible': visibleActions.abandon,
+                    'jj.describeVisible': visibleActions.describe,
+                    preventDefaultContextMenuItems: true,
+                })}
+                style:background={isSelected
+                    ? 'linear-gradient(var(--vscode-list-inactiveSelectionBackground), var(--vscode-list-inactiveSelectionBackground)), var(--vscode-sideBar-background)'
+                    : isConflict
+                      ? 'linear-gradient(color-mix(in srgb, transparent, var(--vscode-charts-red) 20%), color-mix(in srgb, transparent, var(--vscode-charts-red) 20%)), var(--vscode-sideBar-background)'
+                      : 'linear-gradient(var(--vscode-list-hoverBackground), var(--vscode-list-hoverBackground)), var(--vscode-sideBar-background)'}
+            >
+                {#if visibleActions.describe}
+                    <IconButton
+                        title={t('Describe')}
+                        icon="codicon-edit"
+                        onClick={(e) => { e.stopPropagation(); onAction('describe', { changeId: commit.change_id }); }}
+                        contextData={{ webviewSection: 'commitAction', 'jj.actionId': 'describe', actionTitle: 'Describe' }}
+                    />
+                {/if}
+                {#if visibleActions.newChild}
+                    <IconButton
+                        title={t('New Child')}
+                        icon="codicon-plus"
+                        onClick={(e) => {
+                            e.stopPropagation();
+                            onAction('newChild', { changeId: commit.change_id });
+                        }}
+                        contextData={{
+                            webviewSection: 'commitAction',
+                            'jj.actionId': 'newChild',
+                            actionTitle: t('New Child'),
+                        }}
+                    />
+                {/if}
+
+                {#if visibleActions.edit}
+                    <IconButton
+                        title={t('Edit Commit')}
+                        icon="codicon-sign-in"
+                        onClick={(e) => {
+                            e.stopPropagation();
+                            onAction('edit', { changeId: commit.change_id });
+                        }}
+                        contextData={{
+                            webviewSection: 'commitAction',
+                            'jj.actionId': 'edit',
+                            actionTitle: t('Edit'),
+                        }}
+                    />
+                {/if}
+
+                {#if visibleActions.squash}
+                    <IconButton
+                        title={t('Squash')}
+                        icon="codicon-arrow-down"
+                        onClick={(e) => {
+                            e.stopPropagation();
+                            onAction('squash', { changeId: commit.change_id });
+                        }}
+                        contextData={{
+                            webviewSection: 'commitAction',
+                            'jj.actionId': 'squash',
+                            actionTitle: t('Squash'),
+                        }}
+                    />
+                {/if}
+
+                {#if visibleActions.abandon}
+                    <IconButton
+                        title={t('Abandon')}
+                        icon="codicon-trash"
+                        onClick={(e) => {
+                            e.stopPropagation();
+                            onAction('abandon', { changeId: commit.change_id });
+                        }}
+                        contextData={{
+                            webviewSection: 'commitAction',
+                            'jj.actionId': 'abandon',
+                            actionTitle: t('Abandon'),
+                        }}
+                    />
+                {/if}
+            </div>
+        {/if}
 </div>
 
 <style>
@@ -703,16 +715,20 @@ const trunkBadge = $derived(trunkBookmarks ? getTrunkBadge(commitBookmarkBadges,
         font-family: monospace;
     }
 
+    /*
+     * Actions overlay the tail of the row: never the reference chips that sit
+     * ahead of the subject, and never where the pointer rests on the subject.
+     */
     .hover-actions {
         position: absolute;
-        left: 0;
+        right: 8px;
         top: 50%;
         transform: translateY(-50%);
         display: flex;
         align-items: center;
-        padding-right: 20px;
-        mask-image: linear-gradient(to right, black 60%, transparent 100%);
-        -webkit-mask-image: linear-gradient(to right, black 60%, transparent 100%);
+        padding-left: 20px;
+        mask-image: linear-gradient(to left, black 60%, transparent 100%);
+        -webkit-mask-image: linear-gradient(to left, black 60%, transparent 100%);
         z-index: 1;
         height: 100%;
         padding-left: 0;
@@ -734,12 +750,24 @@ const trunkBadge = $derived(trunkBookmarks ? getTrunkBadge(commitBookmarkBadges,
         width: 100%;
     }
 
+    /*
+     * The subject and its hover actions share one box: the actions overlay the
+     * subject, never the reference chips that sit before it.
+     */
+    .desc-area {
+        position: relative;
+        display: flex;
+        align-items: center;
+        flex: 1 1 auto;
+        min-width: 0;
+        height: 100%;
+    }
+
     .commit-desc {
         white-space: nowrap;
         overflow: hidden;
         text-overflow: ellipsis;
-        margin-right: 8px;
-        flex: 1 1 40px;
+        flex: 1 1 auto;
         min-width: 0;
     }
 
@@ -748,14 +776,24 @@ const trunkBadge = $derived(trunkBookmarks ? getTrunkBadge(commitBookmarkBadges,
         margin-right: 4px;
     }
 
+    /*
+     * Reference chips keep their intrinsic width and are never split down the
+     * middle; the description yields space first (graph layout lab: a chip is
+     * either fully readable or clipped whole at the pane edge).
+     */
     .pills-group {
         display: flex;
-        margin-left: auto;
-        flex: 0 100 auto;
+        margin-right: 8px;
+        flex: 0 0 auto;
         gap: 4px;
         align-items: center;
         overflow: hidden;
         line-height: normal;
+        min-width: 0;
+    }
+
+    .pills-group > :global(*) {
+        flex-shrink: 0;
     }
 
     .drop-badge {

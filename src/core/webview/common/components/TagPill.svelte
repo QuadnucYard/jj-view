@@ -22,13 +22,11 @@ const title = $derived(
         ? `${displayName}\nRemote tags: ${syncedRemotes.map((remote) => `${tag.name}@${remote}`).join(', ')}`
         : displayName,
 );
-const accentColor = $derived(
-    tag.remote
-        ? 'var(--vscode-charts-purple, var(--vscode-foreground))'
-        : 'var(--vscode-charts-green, var(--vscode-foreground))',
-);
-const backgroundColor = $derived(`color-mix(in srgb, ${accentColor}, transparent 90%)`);
-const borderColor = $derived(`color-mix(in srgb, ${accentColor}, transparent 50%)`);
+const remoteSeparator = $derived(displayName.indexOf('@'));
+const namePart = $derived(remoteSeparator === -1 ? displayName : displayName.slice(0, remoteSeparator));
+const remotePart = $derived(remoteSeparator === -1 ? '' : displayName.slice(remoteSeparator));
+/* Tag identity is green; existence, not age, changes its chrome. */
+const accent = $derived('var(--vscode-charts-green, var(--vscode-foreground))');
 </script>
 
 <span
@@ -40,15 +38,18 @@ const borderColor = $derived(`color-mix(in srgb, ${accentColor}, transparent 50%
         preventDefaultContextMenuItems: true,
     })}
 >
-<BasePill
-    copyName={displayName}
-    {title}
-    {age}
-    style="--pill-accent: {accentColor}; background-color: {backgroundColor}; color: var(--pill-foreground, {accentColor}); border: 1px solid {borderColor}; {style}"
->
-    <span aria-hidden="true" class="codicon codicon-tag"></span>
-    <span class="pill-label">{displayName}</span>
-</BasePill>
+    <BasePill
+        className={tag.remote ? 'remote' : ''}
+        copyName={displayName}
+        {title}
+        {age}
+        style="--pill-accent: {accent}; {style}"
+    >
+        <span aria-hidden="true" class="codicon codicon-tag"></span>
+        <span class="pill-label"
+            >{namePart}{#if remotePart}<span class="pill-remote">{remotePart}</span>{/if}</span
+        >
+    </BasePill>
 </span>
 
 <style>

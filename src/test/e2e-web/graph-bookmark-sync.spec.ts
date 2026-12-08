@@ -90,9 +90,9 @@ graphTest('distinguishes graph bookmark sync states and tags', async ({ page, se
     };
 
     await expect(local.getByRole('img', { name: 'Local only' })).toHaveClass(/codicon-bookmark/);
-    await expect(remoteOnly.getByRole('img', { name: 'Remote only' })).toHaveClass(/codicon-cloud/);
-    await expect(syncedIcon).toHaveClass(/codicon-link/);
-    await expect(draft.getByRole('img', { name: unsynced })).toHaveClass(/codicon-warning/);
+    await expect(remoteOnly.getByRole('img', { name: 'Remote only' })).toHaveClass(/codicon-bookmark/);
+    await expect(syncedIcon).toHaveClass(/codicon-bookmark/);
+    await expect(draft.getByRole('img', { name: unsynced })).toHaveClass(/codicon-bookmark/);
     await expect(origin.getByRole('img', { name: unsynced })).toBeVisible();
     await expect(mirror.getByRole('img', { name: unsynced })).toBeVisible();
     await expect(pill('published@origin')).toHaveCount(0);
@@ -106,16 +106,24 @@ graphTest('distinguishes graph bookmark sync states and tags', async ({ page, se
                     await window.__JJ_VIEW_ENV__?.config.update?.('appearance.theme', themeName);
                 }, theme);
                 await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
-                const accents = await Promise.all(
-                    [local, remoteOnly, synced, draft, tag].map((locator) =>
-                        locator.evaluate((el) => getComputedStyle(el).getPropertyValue('--pill-accent').trim()),
-                    ),
-                );
-                expect(accents.every(Boolean)).toBe(true);
-                expect(new Set(accents).size).toBe(accents.length);
-                const syncedColor = await syncedIcon.evaluate((el) => getComputedStyle(el).color);
-                await expect(synced).toHaveCSS('border-top-color', syncedColor);
-                await expect(synced).not.toHaveCSS('color', syncedColor);
+                const readAccent = (locator: typeof local) =>
+                    locator.evaluate((el) => getComputedStyle(el).getPropertyValue('--pill-accent').trim());
+                // Reference kind owns the hue; sync state rides on the status glyph.
+                const bookmarkAccents = await Promise.all([local, remoteOnly, synced, draft].map(readAccent));
+                expect(bookmarkAccents.every(Boolean)).toBe(true);
+                expect(new Set(bookmarkAccents).size).toBe(1);
+                expect(await readAccent(tag)).not.toBe(bookmarkAccents[0]);
+                // Existence is the outline channel: only a remote-involved chip is ringed.
+                const borderOf = (locator: typeof local) =>
+                    locator.evaluate((el) => getComputedStyle(el).borderTopColor);
+                const transparent = 'rgba(0, 0, 0, 0)';
+                expect(await borderOf(local)).toBe(transparent);
+                expect(await borderOf(synced)).not.toBe(transparent);
+                expect(await borderOf(remoteOnly)).not.toBe(transparent);
+                // Remote-only chips drop the fill accordingly.
+                const fillOf = (locator: typeof local) =>
+                    locator.evaluate((el) => getComputedStyle(el).backgroundColor);
+                expect(await fillOf(remoteOnly)).not.toBe(await fillOf(local));
                 await graph.screenshot({ path: path.join(ARTIFACT_DIR, `graph-bookmark-sync-${theme}.png`) });
                 await capture();
             }

@@ -1419,6 +1419,8 @@ function getFileStatusLabel(status: JjStatusEntry['status']): string {
 
     /* Top Pills Row */
     .pills-row {
+        /* Chips blend into the editor surface here, not the sidebar surface. */
+        --pill-surface: var(--vscode-editor-background);
         margin: 0;
         display: flex;
         gap: 6px;

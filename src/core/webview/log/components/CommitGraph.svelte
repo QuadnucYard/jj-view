@@ -35,6 +35,7 @@ interface Props {
     commits: JjLogEntry[];
     repositoryBookmarks?: readonly JjBookmark[];
     workspaces?: JjWorkspace[];
+    workspaceName?: string;
     trunkBookmark?: TrunkBookmark;
     onAction: (action: string, payload: ActionPayload) => void;
     selectedCommitIds?: Set<string>;
@@ -53,6 +54,7 @@ let {
     commits,
     repositoryBookmarks,
     workspaces = [],
+    workspaceName,
     trunkBookmark,
     onAction,
     selectedCommitIds = new Set(),
@@ -187,6 +189,7 @@ const graphAreaWidth = $derived(computeGraphAreaWidth(layout.width, lanePitch, L
                         trunkBookmarks={trunkBookmark?.commitId === row.commit_id ? trunkBookmark.bookmarks : undefined}
                         {now}
                         {workspacesByName}
+                        currentWorkspaceName={workspaceName}
                         onClick={(modifiers) =>
                             onAction('select', {
                                 changeId: row.change_id,

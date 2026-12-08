@@ -455,6 +455,7 @@ function handleGraphAction(action: string, payload: ActionPayload) {
                 {commits}
                 {repositoryBookmarks}
                 {workspaces}
+                {workspaceName}
                 {trunkBookmark}
                 onAction={handleGraphAction}
                 {selectedCommitIds}

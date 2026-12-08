@@ -190,7 +190,7 @@ allRevisionsTest(
             .filter({ has: page.getByText('release', { exact: true }) });
         await expect(sharedBookmark).toHaveCount(1);
         await expect(sharedBookmark).toHaveText('release');
-        await expect(sharedBookmark.locator('.codicon-link')).toBeVisible();
+        await expect(sharedBookmark.getByRole('img', { name: /synced/ })).toBeVisible();
         await expect(sharedBookmark.locator('[title]')).toHaveAttribute(
             'title',
             /^Local bookmark: release\nRemote bookmarks: release@origin\nLocal and remote bookmarks synced\nTarget commit updated /,
@@ -200,7 +200,7 @@ allRevisionsTest(
             'title',
             /^Local bookmark: draft\nLocal only\nTarget commit updated /,
         );
-        await expect(remoteOnly.locator('.codicon-cloud')).toBeVisible();
+        await expect(remoteOnly.getByRole('img', { name: 'Remote only' })).toBeVisible();
         await expect(remoteOnly.locator('[title]')).toHaveAttribute(
             'title',
             /^Remote bookmark: remote-work@origin\nRemote only\nTarget commit updated /,
@@ -216,7 +216,7 @@ allRevisionsTest(
                 await shared.locator('.commit-desc').click();
                 const details = page.locator('.commit-details-container');
                 await expect(details.locator('.bookmark-wrapper')).toHaveCount(2);
-                await expect(details.locator('.bookmark-wrapper .codicon-link')).toBeVisible();
+                await expect(details.locator('.bookmark-wrapper .bookmark-pill.both')).toHaveCount(1);
                 await expect(details.locator('.tag-wrapper')).toHaveCount(1);
                 await expect(details.locator('.tag-wrapper')).toHaveText('release');
                 await capture();
@@ -257,8 +257,7 @@ allRevisionsTest(
                     destinationBounds.y + destinationBounds.height / 2,
                     { steps: 10 },
                 );
-                await expect(page.locator('.drag-preview-overlay .codicon-link')).toBeVisible();
-                await expect(releaseAtDestination.locator('.codicon-warning')).toBeVisible();
+                await expect(page.locator('.drag-preview-overlay .bookmark-pill.both')).toBeVisible();
                 await expect(releaseAtDestination.locator('[title]')).toHaveCSS('border-top-style', 'dashed');
                 await expect(releaseAtDestination.locator('[title]')).toHaveCSS('background-image', 'none');
                 await page.mouse.up();
@@ -268,7 +267,6 @@ allRevisionsTest(
                 );
                 await expect.poll(() => testRepo.getChangeId(releaseBookmark)).toBe(destinationId);
                 const remoteBookmark = sharedBookmark.filter({ hasText: 'release@origin' });
-                await expect(remoteBookmark.locator('.codicon-warning')).toBeVisible();
                 await expect(remoteBookmark.locator('[title]')).toHaveAttribute(
                     'title',
                     /^Remote bookmark: release@origin\nLocal bookmark: release\nLocal and remote bookmarks unsynced\nTarget commit updated /,
@@ -296,22 +294,20 @@ allRevisionsTest(
                     await window.__JJ_VIEW_ENV__?.config.update?.('appearance.theme', 'pierre-light');
                 });
                 await expect(page.locator('html')).toHaveAttribute('data-theme', 'pierre-light');
-                await expect(remoteBookmark.locator('.codicon-warning')).toBeVisible();
-                await expect(releaseAtDestination.locator('.codicon-warning')).toBeVisible();
 
                 await releaseAtDestination.hover();
                 await page.mouse.down();
                 await shared.locator('.commit-desc').hover();
                 await expect(sharedBookmark).toHaveCount(1);
-                await expect(sharedBookmark.locator('.codicon-link')).toBeVisible();
+                await expect(sharedBookmark.getByRole('img', { name: /synced/ })).toBeVisible();
                 await expect(sharedBookmark.locator('[title]')).toHaveCSS('border-top-style', 'dashed');
                 await page.mouse.up();
-                await expect(sharedBookmark.locator('.codicon-link')).toBeVisible();
+                await expect(sharedBookmark.getByRole('img', { name: /synced/ })).toBeVisible();
                 await expect(sharedBookmark).toHaveCount(1);
                 await expect(sharedBookmark.locator('[title]')).toHaveCSS('border-top-style', 'solid');
                 await expect(releaseAtDestination).toHaveCount(0);
                 await expect.poll(() => testRepo.getChangeId(releaseBookmark)).toBe(sharedId);
-                await expect(remoteOnly.locator('.codicon-cloud')).toBeVisible();
+                await expect(remoteOnly.getByRole('img', { name: 'Remote only' })).toBeVisible();
                 await expect(draft.locator('.codicon-bookmark')).toBeVisible();
                 await logPane.screenshot({ path: path.join(ARTIFACT_DIR, 'bookmark-pills-light.png') });
                 await capture();

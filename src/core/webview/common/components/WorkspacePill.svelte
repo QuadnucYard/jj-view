@@ -11,22 +11,19 @@ interface Props {
     workspace: string;
     path?: string;
     stale?: boolean;
+    /** Whether this is the workspace the graph is showing. */
+    current?: boolean;
     style?: string;
     age?: PillAge;
 }
 
-let { workspace, path, stale = false, style = '', age }: Props = $props();
+let { workspace, path, stale = false, current = false, style = '', age }: Props = $props();
 
-const accentColor = $derived(
-    stale
-        ? 'var(--vscode-editorWarning-foreground, var(--vscode-charts-yellow, var(--vscode-foreground)))'
-        : 'var(--vscode-charts-yellow, var(--vscode-foreground))',
+/* Workspace identity is amber; staleness is a state on top of it, never a hue. */
+const accent = $derived('var(--vscode-charts-yellow, var(--vscode-foreground))');
+const title = $derived(
+    [`${workspace}@${stale ? ' (stale)' : ''}`, path ? `${path}` : undefined].filter(Boolean).join('\n'),
 );
-const backgroundColor = $derived(`color-mix(in srgb, ${accentColor}, transparent ${stale ? 78 : 90}%)`);
-const border = $derived(
-    stale ? `1px dashed ${accentColor}` : `1px solid color-mix(in srgb, ${accentColor}, transparent 50%)`,
-);
-const title = $derived(`${workspace}@${stale ? ' (stale)' : ''}${path ? `\n${path}` : ''}`);
 
 let vscodeContext = $derived(
     JSON.stringify({
@@ -43,19 +40,22 @@ let vscodeContext = $derived(
     data-vscode-context={vscodeContext}
     class="workspace-wrapper"
     class:stale
+    class:current
 >
     <BasePill
+        className={`workspace${stale ? ' stale' : ''}${current ? ' current' : ''}`}
         copyName={workspace}
         {title}
         {age}
-        style="--pill-accent: {accentColor}; background-color: {backgroundColor}; color: var(--pill-foreground, {accentColor}); border: {border}; {style}"
+        style="--pill-accent: {accent}; {style}"
     >
-        {#if stale}
-            <span class="codicon codicon-warning" role="img" aria-label={t('Stale workspace')}></span>
-        {/if}
+        <span aria-hidden="true" class="codicon codicon-device-desktop"></span>
         <span class="pill-label">
             <span class="isolate-dir">{workspace}@</span>
         </span>
+        {#if stale}
+            <span role="img" aria-label={t('Stale workspace')} class="pill-status codicon codicon-clock warning"></span>
+        {/if}
     </BasePill>
 </span>
 
@@ -77,4 +77,3 @@ let vscodeContext = $derived(
         unicode-bidi: isolate;
     }
 </style>
-

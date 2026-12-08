@@ -46,7 +46,14 @@ const label = $derived.by(() => {
     const remoteLabel = displayedTrunkRemote ?? `{${[...syncedRemotes].sort().join(',')}}`;
     return `${bookmark.name}@${remoteLabel}`;
 });
-const icon = $derived(isUnsynced ? 'warning' : isRemote ? 'cloud' : isShared ? 'link' : 'bookmark');
+const pillStyle = $derived(`--pill-accent: var(--bookmark-accent); ${style}`);
+// Existence classes belong on the chip itself: they own the outline/fill channels.
+// Any remote counterpart, tracked or not, means the chip carries its outline.
+const pillClass = $derived([isRemote ? 'remote' : '', isShared || isUnsynced ? 'both' : ''].filter(Boolean).join(' '));
+// The remote qualifier is a secondary channel: smaller and dimmer than the name.
+const remoteSeparator = $derived(label.indexOf('@'));
+const namePart = $derived(remoteSeparator === -1 ? label : label.slice(0, remoteSeparator));
+const remotePart = $derived(remoteSeparator === -1 ? '' : label.slice(remoteSeparator));
 const bookmarkTitle = $derived.by(() => {
     if (isRemote) {
         return [
@@ -84,69 +91,43 @@ let vscodeContext = $derived(
     data-vscode-context={vscodeContext}
     class="bookmark-wrapper"
     class:remote={isRemote}
-    class:shared={isShared}
-    class:local-only={syncStatus === 'Local only'}
-    class:synced={isShared && !isUnsynced && unsyncedRemotes !== undefined}
-    class:unsynced={isUnsynced}
+    class:trunk={Boolean(trunk)}
 >
     <BasePill
+        className={pillClass}
         copyName={displayedTrunkRemote ? label : displayName}
         title={trunk ? `Trunk bookmark\n${bookmarkTitle}` : bookmarkTitle}
         {age}
-        style="background-color: var(--bookmark-fill); color: var(--vscode-foreground); border-color: var(--bookmark-border); {style}"
+        fadeWithAge={trunk === undefined}
+        style={pillStyle}
     >
         {#if trunk}
             <span role="img" aria-label={t('Trunk bookmark')} class="codicon codicon-git-branch"></span>
         {/if}
-        <span
-            role={syncStatus ? 'img' : undefined}
-            aria-label={syncStatus}
-            aria-hidden={!syncStatus}
-            class="codicon codicon-{icon}"
-        ></span>
-        <span class="pill-label">{label}</span>
+        <span role="img" aria-label={syncStatus ?? 'Local only'} class="codicon codicon-bookmark"></span>
+        <span class="pill-label"
+            >{namePart}{#if remotePart}<span class="pill-remote">{remotePart}</span>{/if}</span
+        >
     </BasePill>
 </span>
 
 <style>
     .bookmark-wrapper {
-        --pill-accent: var(--vscode-charts-blue, var(--vscode-foreground));
-        --bookmark-fill: color-mix(in srgb, var(--pill-accent) 15%, transparent);
-        --bookmark-border: color-mix(in srgb, var(--pill-accent) 65%, transparent);
+        /* Bookmark identity is blue; sync state rides on the status glyph. */
+        --bookmark-accent: var(--vscode-charts-blue, var(--vscode-foreground));
         display: inline-flex;
         align-items: center;
         min-width: 22px;
         flex-shrink: 1;
     }
 
-    .bookmark-wrapper.remote {
-        --pill-accent: var(--vscode-charts-purple, var(--vscode-foreground));
+    /*
+     * The trunk bookmark is the one reference that changes kind: it is promoted
+     * to its own hue. Remote-only chips drop the fill instead (BasePill.remote).
+     */
+    .bookmark-wrapper.trunk {
+        --bookmark-accent: var(--vscode-charts-purple, var(--vscode-foreground));
     }
 
-    .bookmark-wrapper.shared {
-        --pill-accent: var(--vscode-charts-green, var(--vscode-foreground));
-    }
-
-    .bookmark-wrapper.local-only {
-        --pill-accent: var(--vscode-descriptionForeground, var(--vscode-foreground));
-    }
-
-    .bookmark-wrapper.synced {
-        --pill-accent: color-mix(
-            in srgb,
-            var(--vscode-textLink-foreground, var(--vscode-charts-blue, var(--vscode-foreground))) 65%,
-            var(--vscode-foreground)
-        );
-        --bookmark-fill: color-mix(in srgb, var(--pill-accent) 8%, transparent);
-        --bookmark-border: var(--pill-accent);
-    }
-
-    .bookmark-wrapper.synced .codicon-link {
-        color: var(--pill-accent);
-    }
-
-    .bookmark-wrapper.unsynced {
-        --pill-accent: var(--vscode-charts-orange, var(--vscode-editorWarning-foreground, var(--vscode-foreground)));
-    }
 </style>
 

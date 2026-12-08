@@ -50,8 +50,7 @@ test('shows target commit freshness on graph pills in light and dark themes', as
     await expect(review).toHaveAttribute('title', /Target commit updated 1 week ago$/);
     await expect(archived).toHaveAttribute('title', /Target commit updated 1 month ago$/);
 
-    const gradient = /linear-gradient\(/;
-    const readTint = (el: Element) => parseFloat(getComputedStyle(el).getPropertyValue('--pill-age-tint'));
+    const readFreshness = (el: Element) => parseFloat(getComputedStyle(el).getPropertyValue('--pill-age-freshness'));
     await recordGifFlow(
         page,
         async (capture) => {
@@ -60,22 +59,42 @@ test('shows target commit freshness on graph pills in light and dark themes', as
                     await window.__JJ_VIEW_ENV__?.config.update?.('appearance.theme', theme);
                 }, theme);
                 await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
-                for (const pill of [draft, review, archived, tag, workspace]) {
-                    await expect(pill).toHaveCSS('background-image', gradient);
-                }
-                const freshTint = await draft.evaluate(readTint);
-                const reviewTint = await review.evaluate(readTint);
-                const oldTint = await archived.evaluate(readTint);
+                const freshTint = await draft.evaluate(readFreshness);
+                const reviewTint = await review.evaluate(readFreshness);
+                const oldTint = await archived.evaluate(readFreshness);
                 expect(freshTint).toBeGreaterThan(reviewTint);
                 expect(reviewTint).toBeGreaterThan(oldTint);
+                // Old references keep a readable floor instead of fading to nothing.
+                expect(oldTint).toBeGreaterThan(0.2);
+                // Only bookmarks age: workspaces and tags keep a constant chrome.
+                for (const stable of [tag, workspace]) {
+                    expect(
+                        await stable.evaluate((el) =>
+                            getComputedStyle(el).getPropertyValue('--pill-age-freshness').trim(),
+                        ),
+                    ).toBe('');
+                }
+                // Neither a row hover nor a chip hover may undo the age encoding.
+                const rowOfArchived = archived.locator('xpath=ancestor::*[@role="option"][1]');
+                await rowOfArchived.hover();
+                expect(await archived.evaluate(readFreshness)).toBeLessThan(1);
+                const restingBorder = await archived.evaluate((el) => getComputedStyle(el).borderTopColor);
+                await archived.hover();
+                expect(await archived.evaluate(readFreshness)).toBeLessThan(1);
+                // Hover feedback is the outline, not the fill.
+                expect(await archived.evaluate((el) => getComputedStyle(el).borderTopColor)).not.toBe(restingBorder);
+                await page.mouse.move(0, 0);
+                for (const pill of [draft, review, archived, tag, workspace]) {
+                    await expect(pill).toHaveCSS('background-image', 'none');
+                }
                 await log.screenshot({ path: path.join(ARTIFACT_DIR, `graph-pill-age-${theme}.png`) });
                 await capture();
             }
 
-            const initialTint = await draft.evaluate(readTint);
+            const initialTint = await draft.evaluate(readFreshness);
             await page.clock.fastForward('02:00:00');
             await expect(draft).toHaveAttribute('title', /Target commit updated 2 hours ago$/);
-            expect(await draft.evaluate(readTint)).toBeLessThan(initialTint);
+            expect(await draft.evaluate(readFreshness)).toBeLessThan(initialTint);
             await capture();
         },
         { outputPath: path.join(ARTIFACT_DIR, 'graph-pill-age.gif') },
