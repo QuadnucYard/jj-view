@@ -150,6 +150,7 @@ const collapsedFolders = $derived(new Set(changedFilesPresentation?.collapsedPat
 const fileTree = $derived(treeMode ? buildChangedFilesTree(files) : []);
 const visibleFiles = $derived(treeMode ? visibleTreeFiles(fileTree, collapsedFolders) : files);
 
+let containerWidth = $state(0);
 let containerHeight = $state(0);
 let topSectionHeight = $state(0);
 let editorHeaderHeight = $state(0);
@@ -163,6 +164,57 @@ const MIN_EDITOR_WRAPPER = 112;
 const MIN_FILES_LIST = 36;
 const SCROLLBAR_CLEARANCE = 16;
 
+/** Keep in sync with `.commit-details-container` horizontal padding (20px per side). */
+const CONTAINER_PADDING_X = 40;
+/** Keep in sync with `.commit-details-container.two-columns` `column-gap`. */
+const TWO_COLUMN_GAP = 32;
+/** Width the changed-files column keeps for itself before the layout may split. */
+const MIN_FILES_COLUMN = 360;
+/** Editor border plus the backdrop padding that precedes column 1. */
+const EDITOR_LEFT_INSET = 13;
+/** Editor border plus the padding mirrored after the last ruler column. */
+const EDITOR_RIGHT_INSET = 13;
+/** Empty editor space that stays visible right of the body ruler line. */
+const RULER_TRAILING_SPACE = 24;
+/** How far past the ideal the left column may grow once the pane is wide. */
+const MAX_LEFT_COLUMN_GROWTH = 80;
+/** Share of the pane the left column targets once the ruler fits comfortably. */
+const LEFT_COLUMN_LINEAR_SHARE = 0.45;
+/** Assumed monospace advance, used until the font probe has been measured. */
+const FALLBACK_CHAR_WIDTH = 8;
+/** Long probe keeps integer clientWidth rounding to a fraction of a pixel per column. */
+const RULER_PROBE_CHARS = 100;
+const RULER_PROBE_TEXT = '0'.repeat(RULER_PROBE_CHARS);
+
+/**
+ * Advance width of the editor's monospace glyphs, measured from the actual font
+ * so the `ch` offsets the rulers use and the column width agree.
+ */
+let rulerProbeWidth = $state(0);
+const editorCharWidth = $derived(rulerProbeWidth > 0 ? rulerProbeWidth / RULER_PROBE_CHARS : FALLBACK_CHAR_WIDTH);
+
+/**
+ * Narrowest left column that keeps the body ruler and the space after it
+ * visible. The editor has no gutter or line numbers, so the ruler columns plus
+ * the editor chrome are the whole requirement.
+ */
+const widestRuler = $derived(Math.max(titleWidthRuler, bodyWidthRuler));
+const idealEditorWidth = $derived(
+    EDITOR_LEFT_INSET +
+        EDITOR_RIGHT_INSET +
+        Math.ceil(widestRuler * editorCharWidth) +
+        RULER_TRAILING_SPACE +
+        SCROLLBAR_CLEARANCE,
+);
+const twoColumnMinWidth = $derived(idealEditorWidth + MIN_FILES_COLUMN + TWO_COLUMN_GAP + CONTAINER_PADDING_X);
+/** The ruler drives the left column: the files column receives the remaining width. */
+const leftColumnWidth = $derived.by(() => {
+    const contentWidth = containerWidth - CONTAINER_PADDING_X;
+    const preferred = Math.max(idealEditorWidth, contentWidth * LEFT_COLUMN_LINEAR_SHARE);
+    const capped = Math.min(preferred, idealEditorWidth + MAX_LEFT_COLUMN_GROWTH);
+    return Math.min(capped, contentWidth - TWO_COLUMN_GAP - MIN_FILES_COLUMN);
+});
+const useTwoColumns = $derived(containerWidth >= twoColumnMinWidth);
 const editorWrapperNeeded = $derived(
     Math.max(MIN_EDITOR_WRAPPER, (backdropTextHeight || 0) + 28 + SCROLLBAR_CLEARANCE),
 );
@@ -171,15 +223,20 @@ const filesListNeeded = $derived(Math.max(MIN_FILES_LIST, (filesContentHeight ||
 const editorSectionNeeded = $derived(editorWrapperNeeded + (editorHeaderHeight || 26) + 8);
 const filesSectionNeeded = $derived(filesListNeeded + (filesHeaderHeight || 26) + 8);
 
-const availableContentHeight = $derived(
-    Math.max(
-        MIN_EDITOR_WRAPPER + MIN_FILES_LIST + 70,
-        containerHeight - topSectionHeight - CONTAINER_PADDING_Y - SECTION_GAP * 2,
-    ),
-);
-
 const layoutAllocation = $derived.by(() => {
-    const avail = availableContentHeight;
+    const paneHeight = containerHeight - CONTAINER_PADDING_Y;
+    const heightBelowMetadata = paneHeight - topSectionHeight - SECTION_GAP;
+
+    if (useTwoColumns) {
+        const minEditorHeight = MIN_EDITOR_WRAPPER + (editorHeaderHeight || 26) + 8;
+        const minFilesHeight = MIN_FILES_LIST + (filesHeaderHeight || 26) + 8;
+        return {
+            editorHeight: Math.min(editorSectionNeeded, Math.max(heightBelowMetadata, minEditorHeight)),
+            filesHeight: Math.min(filesSectionNeeded, Math.max(paneHeight, minFilesHeight)),
+        };
+    }
+
+    const avail = Math.max(MIN_EDITOR_WRAPPER + MIN_FILES_LIST + 70, heightBelowMetadata - SECTION_GAP);
     const half = avail / 2;
     const edNeeded = editorSectionNeeded;
     const flNeeded = filesSectionNeeded;
@@ -799,7 +856,14 @@ function getFileStatusLabel(status: JjStatusEntry['status']): string {
 
 <svelte:window onkeydown={handleWindowKeydown} />
 
-<div class="commit-details-container" bind:this={containerRef} bind:clientHeight={containerHeight}>
+<div
+    class="commit-details-container"
+    class:two-columns={useTwoColumns}
+    style:--details-left-column={useTwoColumns ? `${leftColumnWidth}px` : undefined}
+    bind:this={containerRef}
+    bind:clientWidth={containerWidth}
+    bind:clientHeight={containerHeight}
+>
     <!-- Top Section (Status Badges + Metadata) -->
     <div class="top-section" bind:clientHeight={topSectionHeight}>
         <div class="pills-row">
@@ -989,6 +1053,11 @@ function getFileStatusLabel(status: JjStatusEntry['status']): string {
             class="editor-wrapper"
             class:is-immutable={isImmutable}
         >
+            <span
+                class="char-probe"
+                aria-hidden="true"
+                bind:clientWidth={rulerProbeWidth}
+            >{RULER_PROBE_TEXT}</span>
             <div bind:this={backdropRef} class="editor-backdrop" aria-hidden="true">
                 <div bind:this={backdropContentRef} class="backdrop-content">
                     <div
@@ -1278,6 +1347,35 @@ function getFileStatusLabel(status: JjStatusEntry['status']): string {
         color: var(--vscode-editor-foreground);
         font-family: var(--vscode-font-family);
         overflow-y: auto;
+    }
+
+    .commit-details-container.two-columns {
+        display: grid;
+        grid-template-columns: var(--details-left-column) minmax(0, 1fr);
+        grid-template-rows: max-content minmax(0, 1fr);
+        column-gap: 32px;
+        align-items: start;
+    }
+
+    .two-columns > .top-section {
+        grid-area: 1 / 1;
+    }
+
+    .two-columns > .editor-section {
+        grid-area: 2 / 1;
+    }
+
+    .two-columns > .files-section {
+        grid-area: 1 / 2 / 3;
+    }
+
+    .two-columns::before {
+        content: '';
+        grid-area: 1 / 2 / 3;
+        align-self: stretch;
+        justify-self: start;
+        margin-inline-start: -16px;
+        border-inline-start: 1px solid var(--vscode-editorGroup-border, var(--vscode-widget-border));
     }
 
     .top-section {
@@ -1596,6 +1694,21 @@ function getFileStatusLabel(status: JjStatusEntry['status']): string {
     .editor-wrapper.is-immutable {
         opacity: 0.9;
         background-color: color-mix(in srgb, var(--vscode-input-background), transparent 20%);
+    }
+
+    /* Invisible ruler: measures the editor's real monospace advance. */
+    .char-probe {
+        position: absolute;
+        top: 0;
+        left: 0;
+        display: block;
+        width: max-content;
+        visibility: hidden;
+        pointer-events: none;
+        white-space: pre;
+        font-family: inherit;
+        font-size: inherit;
+        line-height: inherit;
     }
 
     .editor-backdrop {

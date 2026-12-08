@@ -284,6 +284,83 @@ test.describe('Commit Details timestamps', () => {
 });
 
 test.describe('Standalone Web Log and Commit Details', () => {
+    test('reflows Changed Files as the Details pane narrows and widens', async ({ page, server, testRepo }) => {
+        const description = 'Responsive commit details';
+        for (let index = 0; index < 40; index++) {
+            testRepo.writeFile(`src/file-${index}.ts`, 'export const value = 1;\n');
+        }
+        testRepo.describe(description);
+
+        const pageErrors: string[] = [];
+        page.on('pageerror', (error) => {
+            if (!error.message.includes('agentapi binary not found')) {
+                pageErrors.push(error.message);
+            }
+        });
+        await page.setViewportSize({ width: 1600, height: 720 });
+        await page.goto(server.serverUrl);
+        await waitForScmReady(page);
+        await page.getByTestId('log-content').getByText(description, { exact: true }).click();
+
+        const details = page.getByTestId('commit-details-view');
+        const metadata = details.locator('.top-section');
+        const editor = details.locator('.editor-section');
+        const textarea = editor.locator('textarea');
+        const bodyRuler = editor.locator('.body-ruler');
+        const files = details.locator('.files-section');
+        const fileList = files.locator('.files-list');
+        await expect(files.locator('.file-row')).toHaveCount(40);
+
+        const sections = async () => {
+            const [metadataBox, editorBox, filesBox] = await Promise.all([
+                metadata.boundingBox(),
+                editor.boundingBox(),
+                files.boundingBox(),
+            ]);
+            if (!metadataBox || !editorBox || !filesBox) {
+                throw new Error('Commit Details sections are missing');
+            }
+            return {
+                sideBySide: filesBox.x > editorBox.x + editorBox.width && filesBox.y === metadataBox.y,
+                stacked: filesBox.x === editorBox.x && filesBox.y >= editorBox.y + editorBox.height,
+            };
+        };
+
+        /** The body ruler stays inside the editor's visible width while the draft is empty. */
+        const rulerFits = async () => {
+            const [rulerBox, textareaBox] = await Promise.all([bodyRuler.boundingBox(), textarea.boundingBox()]);
+            if (!rulerBox || !textareaBox) {
+                throw new Error('Commit Details body ruler is missing');
+            }
+            return rulerBox.x + rulerBox.width <= textareaBox.x + textareaBox.width - 12;
+        };
+
+        await expect.poll(sections).toEqual({ sideBySide: true, stacked: false });
+        await expect.poll(rulerFits).toBe(true);
+        const editorTop = await editor.evaluate((element) => element.getBoundingClientRect().top);
+        await fileList.hover();
+        await page.mouse.wheel(0, 300);
+        await expect.poll(() => fileList.evaluate((list) => list.scrollTop)).toBeGreaterThan(0);
+        expect(await editor.evaluate((element) => element.getBoundingClientRect().top)).toBe(editorTop);
+        await textarea.fill('Unsaved draft');
+
+        await page.setViewportSize({ width: 1400, height: 720 });
+        await expect.poll(sections).toEqual({ sideBySide: true, stacked: false });
+        await expect.poll(rulerFits).toBe(true);
+
+        await page.setViewportSize({ width: 1050, height: 720 });
+        await expect.poll(sections).toEqual({ sideBySide: false, stacked: true });
+        await expect(textarea).toHaveValue('Unsaved draft');
+        await expect(textarea).toBeFocused();
+
+        await page.setViewportSize({ width: 1600, height: 720 });
+        await expect.poll(sections).toEqual({ sideBySide: true, stacked: false });
+        await expect.poll(rulerFits).toBe(true);
+        await expect(textarea).toHaveValue('Unsaved draft');
+        await expect(textarea).toBeFocused();
+        expect(pageErrors).toEqual([]);
+    });
+
     test('limits Commit Details tabs by recent use and keeps unsaved drafts', async ({ page, server, testRepo }) => {
         const changeIds = new Map<string, string>();
         for (const description of ['First change', 'Second change', 'Third change']) {
