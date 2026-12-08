@@ -7,7 +7,6 @@ import { t } from '../../../l10n';
 import type { GraphEdge, GraphNode, GraphPoint, GraphRow } from '../graph-model';
 import { isElisionRow } from '../graph-model';
 import {
-    LANE_CENTER_X,
     LANE_WIDTH,
     LEFT_MARGIN,
     ROW_CENTER_Y,
@@ -22,6 +21,8 @@ interface Props {
     terminations?: { x: number; y: number }[];
     width: number;
     height: number;
+    /** Horizontal distance between lane centers; compressed when many lanes are open. */
+    laneWidth?: number;
     rowOffsets: number[];
     rows: GraphRow[];
     selectedNodes?: Set<string>;
@@ -34,14 +35,15 @@ let {
     terminations = [],
     width,
     height,
+    laneWidth = LANE_WIDTH,
     rowOffsets,
     rows,
     selectedNodes = new Set(),
     highlightedNodeId,
 }: Props = $props();
 
-const W = LANE_WIDTH;
-const CX = LANE_CENTER_X;
+const W = $derived(laneWidth);
+const CX = $derived(W / 2);
 const CY_OFFSET = ROW_CENTER_Y;
 const ELISION_ROW_HEIGHT = ROW_HEIGHT_ELISION;
 const R = 8;

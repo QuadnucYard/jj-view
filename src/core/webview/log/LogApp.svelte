@@ -66,6 +66,7 @@ let repositoryFocus = $state<Extract<LogViewHostToWebviewMessage, { type: 'repos
 // svelte-ignore state_referenced_locally
 let repositoryPath = $state(initialState?.repositoryPath);
 let scrollContainer: HTMLDivElement | undefined;
+let graphViewWidth = $state(0);
 const scrollPositions = new LruCache<string, number>({ maxEntries: 50 });
 let pendingScrollRestore = false;
 
@@ -438,6 +439,7 @@ function handleGraphAction(action: string, payload: ActionPayload) {
         <div
             class="scroll-container"
             bind:this={scrollContainer}
+            bind:clientWidth={graphViewWidth}
             onscroll={dragManager.updateDropTarget}
             onclick={(e) => {
                 if (e.target === e.currentTarget) {
@@ -463,6 +465,7 @@ function handleGraphAction(action: string, payload: ActionPayload) {
                 {theme}
                 {hiddenActions}
                 {dragManager}
+                viewWidth={graphViewWidth}
             />
         </div>
 

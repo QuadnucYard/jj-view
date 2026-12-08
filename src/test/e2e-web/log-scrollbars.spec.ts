@@ -305,7 +305,9 @@ test.describe('Standalone Web Log Scrollbars (#397)', () => {
             { label: 'base', description: 'feat: parallel graph root' },
         ];
         const branchLabels: string[] = [];
-        for (let i = 1; i <= 24; i++) {
+        // Lane pitch compresses in steps, so the graph only overflows the pane
+        // once even the narrowest step cannot hold every lane.
+        for (let i = 1; i <= 40; i++) {
             const label = `branch-${i}`;
             branchLabels.push(label);
             commits.push({ label, parents: ['base'], description: `feat: parallel branch ${i}` });
@@ -313,7 +315,7 @@ test.describe('Standalone Web Log Scrollbars (#397)', () => {
         commits.push({
             label: 'tip',
             parents: branchLabels,
-            description: 'feat: merge 24 parallel lanes',
+            description: 'feat: merge 40 parallel lanes',
         });
         await buildGraph(testRepo, commits);
 

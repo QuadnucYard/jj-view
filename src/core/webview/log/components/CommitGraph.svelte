@@ -13,13 +13,18 @@ import { computeGraphLayout } from '../graph-compute';
 import { isElisionRow } from '../graph-model';
 import {
     COMMIT_ROW_PADDING_LEFT,
-    LANE_WIDTH,
     LEFT_MARGIN,
     ROW_HEIGHT_ELISION,
     ROW_HEIGHT_EXPANDED,
     ROW_HEIGHT_NORMAL,
 } from '../layout-constants';
-import { computeCompactRowMaxX, computeGap, computeGraphAreaWidth, computeMaxShortestIdLength } from '../layout-utils';
+import {
+    computeCompactRowMaxX,
+    computeGap,
+    computeGraphAreaWidth,
+    computeLanePitch,
+    computeMaxShortestIdLength,
+} from '../layout-utils';
 import { indexBookmarkCounterparts } from '../utils/bookmark-badges';
 import { computeDescendantCounts } from '../utils/graph-descendants';
 import { hasImmutableSelection } from '../utils/selection-utils';
@@ -40,6 +45,8 @@ interface Props {
     theme?: string;
     hiddenActions?: Set<CommitAction>;
     dragManager: DragManager;
+    /** Width of the scrolling viewport; the graph column is capped to a share of it. */
+    viewWidth?: number;
 }
 
 let {
@@ -56,6 +63,7 @@ let {
     theme = 'default',
     hiddenActions = new Set(),
     dragManager,
+    viewWidth = 0,
 }: Props = $props();
 
 let now = $state(Date.now());
@@ -84,6 +92,7 @@ const bookmarkCounterparts = $derived(
 );
 const displayRows = $derived(layout.rows || commits);
 const descendantCounts = $derived(computeDescendantCounts(commits));
+const lanePitch = $derived(computeLanePitch(layout.width, viewWidth, LEFT_MARGIN, GAP));
 
 const compactPaddingMap = $derived.by(() => {
     if (graphLabelAlignment !== 'compact') {
@@ -92,7 +101,7 @@ const compactPaddingMap = $derived.by(() => {
     const map = new Map<number, number>();
     const rowMaxX = computeCompactRowMaxX(layout);
     rowMaxX.forEach((maxX, y) => {
-        const padding = computeGraphAreaWidth(maxX + 1, LANE_WIDTH, LEFT_MARGIN, GAP);
+        const padding = computeGraphAreaWidth(maxX + 1, lanePitch, LEFT_MARGIN, GAP);
         map.set(y, padding);
     });
     return map;
@@ -127,7 +136,7 @@ const hasImmutable = $derived.by(() => {
     return hasImmutableSelection(selectedCommitIds, commits);
 });
 
-const graphAreaWidth = $derived(computeGraphAreaWidth(layout.width, LANE_WIDTH, LEFT_MARGIN, GAP));
+const graphAreaWidth = $derived(computeGraphAreaWidth(layout.width, lanePitch, LEFT_MARGIN, GAP));
 </script>
 
 <div class="commit-graph">
@@ -137,6 +146,7 @@ const graphAreaWidth = $derived(computeGraphAreaWidth(layout.width, LANE_WIDTH, 
         edges={layout.edges}
         terminations={layout.terminations}
         width={layout.width}
+        laneWidth={lanePitch}
         height={rowOffsetsData.totalHeight}
         rowOffsets={rowOffsetsData.rowOffsets}
         rows={displayRows}

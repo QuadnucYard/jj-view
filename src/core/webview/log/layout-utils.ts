@@ -4,6 +4,15 @@
  */
 import { getChangeIdDisplayLength } from '../../../utils/jj-utils';
 import type { GraphLayout } from './graph-model';
+import {
+    LANE_AREA_COMPACT_RATIO,
+    LANE_AREA_COMPACT_WIDTH,
+    LANE_AREA_MAX_WIDTH,
+    LANE_AREA_RATIO,
+    LANE_PITCH_STEPS,
+    LANE_WIDTH,
+    MIN_LANE_PITCH,
+} from './layout-constants';
 
 /**
  * Calculates the maximum lane index occupied by any graph element (node or edge) in each row.
@@ -87,4 +96,26 @@ export function computeMaxShortestIdLength(
  */
 export function computeGraphAreaWidth(graphWidth: number, laneWidth: number, leftMargin: number, gap: number): number {
     return graphWidth * laneWidth + leftMargin + gap;
+}
+
+/**
+ * Chooses the horizontal distance between lane centers so that a wide graph
+ * never pushes the commit text out of the view. Lanes are compressed in steps
+ * before the graph area is allowed to exceed its share of the view width.
+ *
+ * A commit that opens many parallel lanes keeps all of them visible: the
+ * narrowest step wins when nothing else fits.
+ */
+export function computeLanePitch(laneCount: number, viewWidth: number, leftMargin: number, gap: number): number {
+    if (laneCount <= 0 || viewWidth <= 0) {
+        return LANE_WIDTH;
+    }
+    const ratio = viewWidth < LANE_AREA_COMPACT_WIDTH ? LANE_AREA_COMPACT_RATIO : LANE_AREA_RATIO;
+    const available = Math.min(Math.floor(viewWidth * ratio), LANE_AREA_MAX_WIDTH) - leftMargin - gap;
+    for (const pitch of LANE_PITCH_STEPS) {
+        if (laneCount * pitch <= available) {
+            return pitch;
+        }
+    }
+    return MIN_LANE_PITCH;
 }
