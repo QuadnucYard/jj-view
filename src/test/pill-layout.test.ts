@@ -5,7 +5,6 @@
 
 import { describe, expect, it } from 'vitest';
 import {
-    actionsModeFor,
     computePillBudget,
     DEFAULT_PILL_CHROME,
     ELLIPSIS,
@@ -17,6 +16,7 @@ import {
     type PillItemSpec,
     pillCandidates,
     pillWidthCap,
+    planActions,
     plannedDisplayName,
     planPills,
 } from '../core/webview/log/utils/pill-layout';
@@ -70,33 +70,31 @@ describe('pill budget', () => {
         expect(pillWidthCap(budget)).toBeCloseTo(cap, 6);
     });
 
-    it('bounds the chips by the actions edge without taking space from W', () => {
-        const result = computePillBudget(400, 40, 300);
-        expect(result.badgeBudget).toBeCloseTo(194, 6);
-        expect(result.subjectWidth).toBe(40);
-    });
-
-    it('gives actions way instead of squeezing the chips below half the row', () => {
-        const result = computePillBudget(400, 40, 380);
-        expect(result.badgeBudget).toBeCloseTo(194, 6);
-    });
-
     it('keeps the compression threshold at or above its floor', () => {
         expect(PILL_COMPRESS_THRESHOLD).toBeGreaterThanOrEqual(PILL_COMPRESS_FLOOR);
     });
 });
 
-describe('actions safety area', () => {
-    it.each([
-        [190, 'full'],
-        [284, 'full'],
-        [500, 'full'],
-        [189, 'compact'],
-        [110, 'compact'],
-        [109, 'none'],
-        [60, 'none'],
-    ])('reports %s as %s', (width, mode) => {
-        expect(actionsModeFor(width)).toBe(mode);
+describe('actions plan', () => {
+    it('shows every button when the leftover space holds them', () => {
+        expect(planActions(4, 200)).toEqual({ visible: 4, more: false, hidden: 0 });
+    });
+
+    it('keeps the leading buttons and folds the tail', () => {
+        expect(planActions(4, 90)).toEqual({ visible: 2, more: true, hidden: 2 });
+        expect(planActions(4, 60)).toEqual({ visible: 1, more: true, hidden: 3 });
+    });
+
+    it('falls back to the overflow entry alone when only it fits', () => {
+        expect(planActions(4, 32)).toEqual({ visible: 0, more: true, hidden: 4 });
+    });
+
+    it('drops actions only when not even one entry point fits', () => {
+        expect(planActions(4, 20)).toEqual({ visible: 0, more: false, hidden: 4 });
+    });
+
+    it('does not show an overflow entry for a single button', () => {
+        expect(planActions(1, 32)).toEqual({ visible: 1, more: false, hidden: 0 });
     });
 });
 

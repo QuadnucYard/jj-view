@@ -6,11 +6,9 @@
 import type { ActionPayload, CommitAction } from '../../../host/ipc/log-view-schemas';
 import { t } from '../../../l10n';
 import { IconButton } from '../../common/components';
-import type { ActionsMode } from '../utils/pill-layout';
+import { planActions } from '../utils/pill-layout';
 
 interface Props {
-    /** Which entry points fit: full buttons, one more button, or none. */
-    mode: Exclude<ActionsMode, 'none'>;
     /** Hover or keyboard focus. Hiding never changes layout. */
     shown: boolean;
     changeId: string;
@@ -21,20 +19,15 @@ interface Props {
         squash: boolean;
         abandon: boolean;
     };
+    /** Width the chips' reserved area leaves free on the right. */
+    availableWidth: number;
     onAction: (action: CommitAction, payload: ActionPayload) => void;
-    /** Reports the width the safety area needs, for the badge boundary. */
-    onWidthChange: (width: number) => void;
 }
 
-let { mode, shown, changeId, actions, onAction, onWidthChange }: Props = $props();
+let { shown, changeId, actions, availableWidth, onAction }: Props = $props();
 
 let root: HTMLElement | undefined;
-let width = $state(0);
 let menuOpen = $state(false);
-
-$effect(() => {
-    onWidthChange(width);
-});
 
 $effect(() => {
     if (!shown) {
@@ -42,7 +35,7 @@ $effect(() => {
     }
 });
 
-// The compact entry point lists the row actions themselves, not the commit menu.
+// The overflow entry point lists the actions it absorbed, not the commit menu.
 $effect(() => {
     if (!menuOpen) {
         return;
@@ -86,6 +79,10 @@ const buttons = $derived.by<ActionButton[]>(() =>
         .map(({ id, title, icon }) => ({ id, title, icon })),
 );
 
+const plan = $derived(planActions(buttons.length, availableWidth));
+const shownButtons = $derived(buttons.slice(0, plan.visible));
+const foldedButtons = $derived(buttons.slice(plan.visible));
+
 function run(action: CommitAction, event: MouseEvent): void {
     event.stopPropagation();
     menuOpen = false;
@@ -93,77 +90,80 @@ function run(action: CommitAction, event: MouseEvent): void {
 }
 </script>
 
-<div
-    bind:this={root}
-    class="commit-row-actions"
-    class:compact={mode === 'compact'}
-    class:shown
-    bind:clientWidth={width}
-    aria-hidden={!shown}
-    inert={!shown}
-    data-vscode-context={JSON.stringify({
-        webviewSection: 'commitActions',
-        'jj.newChildVisible': actions.newChild,
-        'jj.editVisible': actions.edit,
-        'jj.squashVisible': actions.squash,
-        'jj.abandonVisible': actions.abandon,
-        'jj.describeVisible': actions.describe,
-        preventDefaultContextMenuItems: true,
-    })}
-    onclick={(e) => e.stopPropagation()}
->
-    {#each buttons as button (button.id)}
-        <IconButton
-            title={button.title}
-            icon={button.icon}
-            onClick={(e) => run(button.id, e)}
-            contextData={{
-                webviewSection: 'commitAction',
-                'jj.actionId': button.id,
-                actionTitle: button.title,
-            }}
-        />
-    {/each}
-    <button
-        type="button"
-        class="icon-button actions-more"
-        title={t('More Actions')}
-        aria-label={t('More Actions')}
-        aria-haspopup="menu"
-        aria-expanded={menuOpen}
-        onclick={(e) => {
-            e.stopPropagation();
-            menuOpen = !menuOpen;
-        }}
+{#if plan.visible > 0 || plan.more}
+    <div
+        bind:this={root}
+        class="commit-row-actions"
+        class:shown
+        aria-hidden={!shown}
+        inert={!shown}
+        data-vscode-context={JSON.stringify({
+            webviewSection: 'commitActions',
+            'jj.newChildVisible': actions.newChild,
+            'jj.editVisible': actions.edit,
+            'jj.squashVisible': actions.squash,
+            'jj.abandonVisible': actions.abandon,
+            'jj.describeVisible': actions.describe,
+            preventDefaultContextMenuItems: true,
+        })}
+        onclick={(e) => e.stopPropagation()}
     >
-        <span aria-hidden="true" class="codicon codicon-ellipsis"></span>
-    </button>
-    {#if menuOpen}
-        <div class="actions-menu" role="menu" aria-label={t('More Actions')}>
-            {#each buttons as button (button.id)}
-                <button
-                    type="button"
-                    role="menuitem"
-                    class="actions-menu-item"
-                    onclick={(e) => run(button.id, e)}
-                >
-                    <span aria-hidden="true" class="codicon {button.icon}"></span>
-                    <span>{button.title}</span>
-                </button>
-            {/each}
-        </div>
-    {/if}
-</div>
+        {#each shownButtons as button (button.id)}
+            <IconButton
+                title={button.title}
+                icon={button.icon}
+                onClick={(e) => run(button.id, e)}
+                contextData={{
+                    webviewSection: 'commitAction',
+                    'jj.actionId': button.id,
+                    actionTitle: button.title,
+                }}
+            />
+        {/each}
+        {#if plan.more}
+            <button
+                type="button"
+                class="icon-button actions-more"
+                title={t('More Actions')}
+                aria-label={t('More Actions')}
+                aria-haspopup="menu"
+                aria-expanded={menuOpen}
+                onclick={(e) => {
+                    e.stopPropagation();
+                    menuOpen = !menuOpen;
+                }}
+            >
+                <span aria-hidden="true" class="codicon codicon-ellipsis"></span>
+            </button>
+        {/if}
+        {#if menuOpen && foldedButtons.length > 0}
+            <div class="actions-menu" role="menu" aria-label={t('More Actions')}>
+                {#each foldedButtons as button (button.id)}
+                    <button
+                        type="button"
+                        role="menuitem"
+                        class="actions-menu-item"
+                        onclick={(e) => run(button.id, e)}
+                    >
+                        <span aria-hidden="true" class="codicon {button.icon}"></span>
+                        <span>{button.title}</span>
+                    </button>
+                {/each}
+            </div>
+        {/if}
+    </div>
+{/if}
 
 <style>
     /*
-     * Actions float over the tail of the subject: they never take layout space,
-     * never resize the row, and never cover a badge (the chip budget keeps a
-     * boundary ahead of them). Hover and focus only toggle visibility.
+     * Actions float over the tail of the subject: they take no layout space,
+     * never resize the row, and stop at the chips' reserved boundary. The
+     * buttons have a fixed stride so the plan can fit them without a second
+     * layout pass.
      */
     .commit-row-actions {
         position: absolute;
-        right: 0;
+        left: 0;
         top: 50%;
         transform: translateY(-50%);
         display: flex;
@@ -174,6 +174,13 @@ function run(action: CommitAction, event: MouseEvent): void {
         z-index: 2;
         visibility: hidden;
         pointer-events: none;
+    }
+
+    /* Keep the buttons square; the plan fits them with this exact stride. */
+    .commit-row-actions :global(.icon-button) {
+        flex: 0 0 24px;
+        width: 24px;
+        height: 24px;
     }
 
     /*
@@ -191,30 +198,17 @@ function run(action: CommitAction, event: MouseEvent): void {
     }
 
     /* Fade the surface toward the subject instead of cutting it off. */
-    .commit-row-actions.shown::before {
+    .commit-row-actions.shown::after {
         content: '';
         position: absolute;
-        inset: 0 auto 0 -12px;
+        inset: 0 -12px 0 auto;
         width: 12px;
         background: linear-gradient(
-            to left,
+            to right,
             color-mix(in srgb, var(--vscode-sideBar-background) 68%, transparent),
             transparent
         );
         pointer-events: none;
-    }
-
-    .actions-more {
-        display: none;
-    }
-
-    /* Compact mode keeps one entry point for every action. */
-    .commit-row-actions.compact > :global(.icon-button:not(.actions-more)) {
-        display: none;
-    }
-
-    .commit-row-actions.compact .actions-more {
-        display: inline-flex;
     }
 
     .actions-menu {

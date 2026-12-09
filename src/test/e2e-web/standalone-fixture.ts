@@ -322,7 +322,7 @@ export async function widenLogPane(page: Page): Promise<void> {
 }
 
 /** Drags the SCM/editor split; a negative delta narrows the graph pane. */
-export async function resizeLogPane(page: Page, deltaX: number): Promise<void> {
+async function resizeLogPane(page: Page, deltaX: number): Promise<void> {
     const separator = page
         .getByRole('separator', { name: 'Resize panels' })
         .and(page.locator('[aria-orientation="horizontal"]'));

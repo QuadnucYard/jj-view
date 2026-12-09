@@ -71,17 +71,15 @@ export function clamp(min: number, value: number, max: number): number {
 
 /**
  * `B0 = max(rW, W - S)` keeps the 60% threshold soft: a short subject lets
- * the chips use the row. The actions safety area never takes space from `W`;
- * it only limits how far the chips may extend, `B = min(B0, W - A)`, unless
- * that would drop below half the row, in which case actions give way first.
- * `C = min(B, clamp(120, 0.8B, 420))`.
+ * the chips use the row. Actions float over the subject and take whatever the
+ * chips reserved does not use, so they never shrink the shared width:
+ * `C = min(B0, clamp(120, 0.8B0, 420))`.
  */
-export function computePillBudget(sharedWidth: number, subjectWidth: number, actionsWidth = 0): PillBudget {
+export function computePillBudget(sharedWidth: number, subjectWidth: number): PillBudget {
     const width = Math.max(0, sharedWidth);
     const subject = Math.min(Math.max(0, subjectWidth), (1 - PILL_COMPRESS_THRESHOLD) * width, width);
-    const thresholdBudget = Math.max(PILL_COMPRESS_THRESHOLD * width, width - subject);
-    const actionsEdge = Math.max(width - Math.max(0, actionsWidth), PILL_COMPRESS_FLOOR * width);
-    const badgeBudget = Math.max(0, Math.min(thresholdBudget, actionsEdge, width) - PILL_SUBJECT_GAP);
+    const reserved = Math.max(PILL_COMPRESS_THRESHOLD * width, width - subject);
+    const badgeBudget = Math.max(0, Math.min(reserved, width) - PILL_SUBJECT_GAP);
     return { subjectWidth: subject, badgeBudget, maxBadgeWidth: pillWidthCap(badgeBudget) };
 }
 
@@ -91,26 +89,46 @@ export function pillWidthCap(badgeBudget: number): number {
     return Math.min(budget, clamp(PILL_MIN_BADGE, budget * PILL_BADGE_SCALE, PILL_MAX_BADGE));
 }
 
-export type ActionsMode = 'full' | 'compact' | 'none';
+/** Metrics of one action button and the group that holds them. */
+export interface ActionsMetrics {
+    buttonWidth: number;
+    gap: number;
+    padding: number;
+}
 
-/** Full buttons stay unless the content area is genuinely tiny. */
-export const ACTIONS_FULL_MIN = 190;
-export const ACTIONS_COMPACT_MIN = 110;
+export const ACTIONS_METRICS: ActionsMetrics = { buttonWidth: 24, gap: 2, padding: 6 };
+
+export interface ActionsPlan {
+    /** Leading buttons that fit, in order. */
+    visible: number;
+    /** Whether the overflow entry point is shown. */
+    more: boolean;
+    /** Buttons folded into the overflow menu. */
+    hidden: number;
+}
 
 /**
- * Which actions the view shows at a given content width. The width is the
- * content area after graph, change ID and metadata columns. The decision is
- * made once per view so every row shows the same actions; only a genuinely
- * narrow row falls back to the single entry point.
+ * Fits actions into the space left after the chips' reserved width, collapsing
+ * from the right: leading buttons stay, the tail moves into the overflow menu.
+ * Actions only disappear when not even one entry point fits.
  */
-export function actionsModeFor(contentWidth: number): ActionsMode {
-    if (contentWidth >= ACTIONS_FULL_MIN) {
-        return 'full';
+export function planActions(
+    count: number,
+    availableWidth: number,
+    metrics: ActionsMetrics = ACTIONS_METRICS,
+): ActionsPlan {
+    const inner = Math.max(0, availableWidth - metrics.padding);
+    const stride = metrics.buttonWidth + metrics.gap;
+    const all = count * metrics.buttonWidth + Math.max(0, count - 1) * metrics.gap;
+    if (all <= inner) {
+        return { visible: count, more: false, hidden: 0 };
     }
-    if (contentWidth >= ACTIONS_COMPACT_MIN) {
-        return 'compact';
+    if (inner < metrics.buttonWidth) {
+        return { visible: 0, more: false, hidden: count };
     }
-    return 'none';
+    const usable = inner - stride;
+    const visible = Math.max(0, Math.min(count, Math.floor((usable + metrics.gap) / stride)));
+    return { visible, more: true, hidden: count - visible };
 }
 
 /** Importance of a chip when space runs out; lower rank is more important. */

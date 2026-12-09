@@ -15,7 +15,6 @@ import { type BookmarkCounterparts, getGraphBookmarkBadges } from '../utils/book
 import { formatCommitTooltip } from '../utils/commit-tooltip';
 import { computeCommitActions } from '../utils/commit-utils';
 import {
-    actionsModeFor,
     computePillBudget,
     type MeasureText,
     type PillItemSpec,
@@ -449,16 +448,34 @@ function estimateTextFallback(text: string): number {
 
 let rowEl: HTMLElement | undefined;
 let rowWidth = $state(0);
-let actionsWidth = $state(0);
+let pillsWidth = $state(0);
 let isFocused = $state(false);
+let hoverSettled = $state(false);
 let overflowOpen = $state(false);
 
-/** Actions mode is a property of the content width, identical on every row. */
-const actionsMode = $derived(actionsModeFor(rowWidth));
-/** Hover and keyboard focus reveal the floating actions; layout never moves. */
-const showActions = $derived((isHovered || isFocused) && !dragManager.isDragging && !(selectionCount > 1));
+/*
+ * A short dwell keeps the actions from appearing under a pointer that is on
+ * its way to click the subject; keyboard focus reveals them immediately.
+ */
+$effect(() => {
+    if (!isHovered) {
+        hoverSettled = false;
+        return;
+    }
+    const timer = setTimeout(() => (hoverSettled = true), 200);
+    return () => clearTimeout(timer);
+});
 
-const pillBudget = $derived(computePillBudget(rowWidth, subjectNaturalWidth, actionsWidth));
+/** Hover and keyboard focus reveal the floating actions; layout never moves. */
+const showActions = $derived((hoverSettled || isFocused) && !dragManager.isDragging && !(selectionCount > 1));
+
+const pillBudget = $derived(computePillBudget(rowWidth, subjectNaturalWidth));
+/**
+ * Actions start right after the chips that are actually rendered, not after
+ * their budget: a row with few references leaves no artificial gap. With no
+ * chips at all the subject's whole width is available.
+ */
+const actionsAvailable = $derived(Math.max(0, rowWidth - pillsWidth - 8 - 4));
 const pillPlan = $derived(planPills(pillSpecs, pillBudget, measureText));
 const pillItemsByKey = $derived(new Map(pillItems.map((item) => [item.key, item])));
 const pillPlanByKey = $derived(new Map(pillPlan.visible.map((entry) => [entry.key, entry])));
@@ -663,7 +680,7 @@ $effect(() => {
         <div class="desc-row" bind:clientWidth={rowWidth}>
             <!-- Reference chips sit between the change ID and the subject. -->
             <!-- Display order follows the graph layout lab: workspace, bookmark, tag. -->
-            <span class="pills-group">
+            <span class="pills-group" bind:clientWidth={pillsWidth}>
                 {#each visiblePills as { item, entry } (item.key)}
                     {@render renderPill(item, entry)}
                 {/each}
@@ -736,16 +753,13 @@ $effect(() => {
                 {/if}
                 {descriptionFirstLine}
             </span>
-            {#if actionsMode !== 'none'}
-                <CommitRowActions
-                    mode={actionsMode === 'compact' ? 'compact' : 'full'}
-                    shown={showActions}
-                    changeId={commit.change_id}
-                    actions={visibleActions}
-                    {onAction}
-                    onWidthChange={(width) => (actionsWidth = width)}
-                />
-            {/if}
+            <CommitRowActions
+                shown={showActions}
+                changeId={commit.change_id}
+                actions={visibleActions}
+                availableWidth={actionsAvailable}
+                {onAction}
+            />
             </span>
 
         </div>

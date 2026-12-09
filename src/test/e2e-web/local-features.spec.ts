@@ -3,19 +3,11 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 import * as path from 'node:path';
-import {
-    ARTIFACT_DIR,
-    expect,
-    recordGifFlow,
-    resizeLogPane,
-    test,
-    waitForScmReady,
-    widenLogPane,
-} from './standalone-fixture';
+import { ARTIFACT_DIR, expect, recordGifFlow, test, waitForScmReady, widenLogPane } from './standalone-fixture';
 
 test('describes a graph revision and persists hover-action visibility', async ({ page, server, testRepo }) => {
     testRepo.writeFile('feature.txt', 'feature content\n');
-    testRepo.describe('feature to describe');
+    testRepo.describe('feature to describe with enough text for the actions row');
     const changeId = testRepo.getChangeId('@');
     testRepo.new();
     await page.goto(server.serverUrl);
@@ -39,7 +31,7 @@ test('describes a graph revision and persists hover-action visibility', async ({
             await captureFrame();
             await describeButton.click();
             const input = page.getByTestId('quick-input-text-input');
-            await expect(input).toHaveValue('feature to describe');
+            await expect(input).toHaveValue('feature to describe with enough text for the actions row');
             await input.fill('updated feature description');
             await captureFrame();
             await input.press('Enter');
@@ -115,6 +107,8 @@ test('keeps actions hidden after a plain click until hovered', async ({ page, se
 
     await row.hover();
     await expect(describeButton).toBeVisible();
+    // No references on this row, so every action button fits.
+    await expect(row.getByRole('button', { name: 'Edit Commit', exact: true })).toBeVisible();
     await page.mouse.move(4, 4);
     await expect(describeButton).toBeHidden();
     await expect(row).toHaveAttribute('aria-selected', 'true');
@@ -123,12 +117,19 @@ test('keeps actions hidden after a plain click until hovered', async ({ page, se
 test('compact actions list the row actions without moving the layout', async ({ page, server, testRepo }) => {
     testRepo.writeFile('a.txt', 'a\n');
     testRepo.describe('compact actions');
+    for (const name of [
+        'feature/compact-actions-check',
+        'refactor/another-long-name',
+        'release/candidate-branch',
+        'hotfix/widen-the-actions-region',
+        'experiment/second-idea',
+    ]) {
+        testRepo.bookmark(name, '@');
+    }
     const changeId = testRepo.getChangeId('@');
     testRepo.new();
     await page.goto(server.serverUrl);
     await waitForScmReady(page);
-    // Only a genuinely narrow pane collapses the buttons into one entry point.
-    await resizeLogPane(page, -140);
 
     const row = page.locator(`.commit-row[data-change-id="${changeId}"]`);
     await expect(row).toBeVisible();
@@ -146,13 +147,24 @@ test('compact actions list the row actions without moving the layout', async ({ 
     await more.click();
     const menu = row.getByRole('menu');
     await expect(menu).toBeVisible();
-    // Only the row actions: never the whole commit context menu.
-    const names = (await menu.getByRole('menuitem').allTextContents()).map((name) => name.trim());
+    // Only folded row actions: never the whole commit context menu.
+    const menuNames = (await menu.getByRole('menuitem').allTextContents()).map((name) => name.trim());
+    const shownNames = (
+        await row
+            .locator('.commit-row-actions > button.icon-button:not(.actions-more)')
+            .evaluateAll((elements) => elements.map((element) => element.getAttribute('title') ?? ''))
+    ).map((name) => name.trim());
     const known = ['Describe', 'New Child', 'Edit Commit', 'Squash', 'Abandon'];
-    expect(names.length).toBeGreaterThan(0);
-    expect(names.every((name) => known.includes(name))).toBe(true);
-    await expect(menu.getByRole('menuitem', { name: 'Describe' })).toBeVisible();
+    expect(menuNames.length).toBeGreaterThan(0);
+    // Leading buttons stay, the tail folds away: the same order, split once.
+    const order = [...shownNames, ...menuNames].map((name) => known.indexOf(name));
+    expect(order.every((index) => index >= 0)).toBe(true);
+    for (let index = 1; index < order.length; index += 1) {
+        expect(order[index]).toBeGreaterThan(order[index - 1]);
+    }
     await expect(page.getByTestId('menu-item-jj-view.squashDescendants')).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(menu).toHaveCount(0);
 
     const after = await row.evaluate((el) => ({
         chips: el.querySelector('.pills-group')?.textContent ?? '',
@@ -160,9 +172,6 @@ test('compact actions list the row actions without moving the layout', async ({ 
         subjectWidth: (el.querySelector('.commit-desc') as HTMLElement | null)?.clientWidth,
     }));
     expect(after).toEqual(before);
-
-    await menu.getByRole('menuitem', { name: 'Describe' }).click();
-    await expect(page.getByTestId('quick-input-text-input')).toHaveValue('compact actions');
 });
 
 test('double-clicking graph items keeps details tabs open', async ({ page, server, testRepo }) => {
