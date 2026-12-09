@@ -60,7 +60,7 @@ trunkTest('marks the graph trunk bookmark and includes its remote', async ({ pag
     await widenLogPane(page);
 
     const log = page.getByTestId('log-content');
-    const trunk = log.locator('.bookmark-wrapper').filter({ has: page.getByRole('img', { name: 'Trunk bookmark' }) });
+    const trunk = log.locator('.bookmark-wrapper.trunk');
     const release = log.locator('.bookmark-wrapper').filter({ has: page.getByText('release', { exact: true }) });
     const setTrunk = async (definition: string) => {
         const config = `${graphConfig}revset-aliases."trunk()" = ${JSON.stringify(definition)}\n`;
@@ -85,7 +85,8 @@ trunkTest('marks the graph trunk bookmark and includes its remote', async ({ pag
                     await window.__JJ_VIEW_ENV__?.config.update?.('appearance.theme', themeName);
                 }, theme);
                 await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
-                await expect(trunk.locator('.codicon-git-branch')).toBeVisible();
+                // Trunk is the purple role on the bookmark glyph, not a second icon.
+                await expect(trunk.locator('.codicon')).toHaveCount(1);
                 await log.screenshot({ path: path.join(ARTIFACT_DIR, `graph-trunk-bookmark-${theme}.png`) });
                 await capture();
             }

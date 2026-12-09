@@ -70,6 +70,17 @@ describe('pill budget', () => {
         expect(pillWidthCap(budget)).toBeCloseTo(cap, 6);
     });
 
+    it('bounds the chips by the actions edge without taking space from W', () => {
+        const result = computePillBudget(400, 40, 300);
+        expect(result.badgeBudget).toBeCloseTo(194, 6);
+        expect(result.subjectWidth).toBe(40);
+    });
+
+    it('gives actions way instead of squeezing the chips below half the row', () => {
+        const result = computePillBudget(400, 40, 380);
+        expect(result.badgeBudget).toBeCloseTo(194, 6);
+    });
+
     it('keeps the compression threshold at or above its floor', () => {
         expect(PILL_COMPRESS_THRESHOLD).toBeGreaterThanOrEqual(PILL_COMPRESS_FLOOR);
     });

@@ -70,14 +70,18 @@ export function clamp(min: number, value: number, max: number): number {
 }
 
 /**
- * `B = W - min(S, (1 - r)W)` (equivalently `B = max(rW, W - S)`), so chips
- * claim at most the compression threshold, but a subject shorter than
- * `(1 - r)W` lets them use everything that is left. `C = min(B, clamp(120, 0.8B, 420))`.
+ * `B0 = max(rW, W - S)` keeps the 60% threshold soft: a short subject lets
+ * the chips use the row. The actions safety area never takes space from `W`;
+ * it only limits how far the chips may extend, `B = min(B0, W - A)`, unless
+ * that would drop below half the row, in which case actions give way first.
+ * `C = min(B, clamp(120, 0.8B, 420))`.
  */
-export function computePillBudget(sharedWidth: number, subjectWidth: number): PillBudget {
+export function computePillBudget(sharedWidth: number, subjectWidth: number, actionsWidth = 0): PillBudget {
     const width = Math.max(0, sharedWidth);
     const subject = Math.min(Math.max(0, subjectWidth), (1 - PILL_COMPRESS_THRESHOLD) * width, width);
-    const badgeBudget = Math.max(0, width - subject - PILL_SUBJECT_GAP);
+    const thresholdBudget = Math.max(PILL_COMPRESS_THRESHOLD * width, width - subject);
+    const actionsEdge = Math.max(width - Math.max(0, actionsWidth), PILL_COMPRESS_FLOOR * width);
+    const badgeBudget = Math.max(0, Math.min(thresholdBudget, actionsEdge, width) - PILL_SUBJECT_GAP);
     return { subjectWidth: subject, badgeBudget, maxBadgeWidth: pillWidthCap(badgeBudget) };
 }
 
@@ -91,8 +95,6 @@ export type ActionsMode = 'full' | 'compact' | 'none';
 
 export const ACTIONS_FULL_MIN = 320;
 export const ACTIONS_COMPACT_MIN = 180;
-/** Gap the actions safety area keeps from the chips and subject. */
-export const ACTIONS_CONTENT_GAP = 4;
 
 /**
  * Which actions the view shows at a given content width. The width is the

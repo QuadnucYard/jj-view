@@ -88,6 +88,49 @@ test('opens the combined description editor before squashing descendants', async
     await expect(editor).toHaveCount(0);
 });
 
+test('compact actions list the row actions without moving the layout', async ({ page, server, testRepo }) => {
+    testRepo.writeFile('a.txt', 'a\n');
+    testRepo.describe('compact actions');
+    const changeId = testRepo.getChangeId('@');
+    testRepo.new();
+    await page.goto(server.serverUrl);
+    await waitForScmReady(page);
+
+    const row = page.locator(`.commit-row[data-change-id="${changeId}"]`);
+    await expect(row).toBeVisible();
+    const more = row.getByRole('button', { name: 'More Actions' });
+    await expect(more).toBeHidden();
+
+    const before = await row.evaluate((el) => ({
+        chips: el.querySelector('.pills-group')?.textContent ?? '',
+        rowWidth: (el.querySelector('.desc-row') as HTMLElement | null)?.clientWidth,
+        subjectWidth: (el.querySelector('.commit-desc') as HTMLElement | null)?.clientWidth,
+    }));
+
+    await row.hover();
+    await expect(more).toBeVisible();
+    await more.click();
+    const menu = row.getByRole('menu');
+    await expect(menu).toBeVisible();
+    // Only the row actions: never the whole commit context menu.
+    const names = (await menu.getByRole('menuitem').allTextContents()).map((name) => name.trim());
+    const known = ['Describe', 'New Child', 'Edit Commit', 'Squash', 'Abandon'];
+    expect(names.length).toBeGreaterThan(0);
+    expect(names.every((name) => known.includes(name))).toBe(true);
+    await expect(menu.getByRole('menuitem', { name: 'Describe' })).toBeVisible();
+    await expect(page.getByTestId('menu-item-jj-view.squashDescendants')).toHaveCount(0);
+
+    const after = await row.evaluate((el) => ({
+        chips: el.querySelector('.pills-group')?.textContent ?? '',
+        rowWidth: (el.querySelector('.desc-row') as HTMLElement | null)?.clientWidth,
+        subjectWidth: (el.querySelector('.commit-desc') as HTMLElement | null)?.clientWidth,
+    }));
+    expect(after).toEqual(before);
+
+    await menu.getByRole('menuitem', { name: 'Describe' }).click();
+    await expect(page.getByTestId('quick-input-text-input')).toHaveValue('compact actions');
+});
+
 test('double-clicking graph items keeps details tabs open', async ({ page, server, testRepo }) => {
     testRepo.writeFile('first.txt', 'first content\n');
     testRepo.describe('first graph item');

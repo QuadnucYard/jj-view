@@ -110,13 +110,15 @@ let vscodeContext = $derived(
         fadeWithAge={trunk === undefined}
         style={pillStyle}
     >
-        {#if trunk}
-            <span role="img" aria-label={t('Trunk bookmark')} class="codicon codicon-git-branch"></span>
-        {/if}
         {#if bookmark.conflict || isUnsynced}
             <span aria-hidden="true" class="codicon codicon-bookmark"></span>
         {:else}
-            <span role="img" aria-label={syncStatus ?? 'Local only'} class="codicon codicon-bookmark"></span>
+            <!-- One main icon per chip: trunk is a role (purple), not a second glyph. -->
+            <span
+                role="img"
+                aria-label={trunk ? `${t('Trunk bookmark')}, ${syncStatus ?? 'Local only'}` : syncStatus ?? 'Local only'}
+                class="codicon codicon-bookmark"
+            ></span>
         {/if}
         {#if showLabel}
             <span class="pill-label">

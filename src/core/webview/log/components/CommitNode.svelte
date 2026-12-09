@@ -15,7 +15,6 @@ import { type BookmarkCounterparts, getGraphBookmarkBadges } from '../utils/book
 import { formatCommitTooltip } from '../utils/commit-tooltip';
 import { computeCommitActions } from '../utils/commit-utils';
 import {
-    ACTIONS_CONTENT_GAP,
     actionsModeFor,
     computePillBudget,
     type MeasureText,
@@ -456,29 +455,10 @@ let overflowOpen = $state(false);
 
 /** Actions mode is a property of the content width, identical on every row. */
 const actionsMode = $derived(actionsModeFor(rowWidth));
-/** Hover and keyboard focus reveal the reserved actions; layout never moves. */
+/** Hover and keyboard focus reveal the floating actions; layout never moves. */
 const showActions = $derived((isHovered || isFocused) && !dragManager.isDragging && !(selectionCount > 1));
-const chipWidth = $derived(Math.max(0, rowWidth - actionsWidth - (actionsMode === 'none' ? 0 : ACTIONS_CONTENT_GAP)));
 
-function openActionsMenu(event: MouseEvent): void {
-    event.stopPropagation();
-    const row = rowEl;
-    if (!row) {
-        return;
-    }
-    const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
-    row.dispatchEvent(
-        new MouseEvent('contextmenu', {
-            bubbles: true,
-            cancelable: true,
-            button: 2,
-            clientX: rect.left + rect.width / 2,
-            clientY: rect.bottom,
-        }),
-    );
-}
-
-const pillBudget = $derived(computePillBudget(chipWidth, subjectNaturalWidth));
+const pillBudget = $derived(computePillBudget(rowWidth, subjectNaturalWidth, actionsWidth));
 const pillPlan = $derived(planPills(pillSpecs, pillBudget, measureText));
 const pillItemsByKey = $derived(new Map(pillItems.map((item) => [item.key, item])));
 const pillPlanByKey = $derived(new Map(pillPlan.visible.map((entry) => [entry.key, entry])));
@@ -751,19 +731,18 @@ $effect(() => {
                 {/if}
                 {descriptionFirstLine}
             </span>
+            {#if actionsMode !== 'none'}
+                <CommitRowActions
+                    mode={actionsMode === 'compact' ? 'compact' : 'full'}
+                    shown={showActions}
+                    changeId={commit.change_id}
+                    actions={visibleActions}
+                    {onAction}
+                    onWidthChange={(width) => (actionsWidth = width)}
+                />
+            {/if}
             </span>
 
-        {#if actionsMode !== 'none'}
-            <CommitRowActions
-                mode={actionsMode === 'compact' ? 'compact' : 'full'}
-                shown={showActions}
-                changeId={commit.change_id}
-                actions={visibleActions}
-                {onAction}
-                onMore={openActionsMenu}
-                onWidthChange={(width) => (actionsWidth = width)}
-            />
-        {/if}
         </div>
 
         <!-- Code Forge Info -->
