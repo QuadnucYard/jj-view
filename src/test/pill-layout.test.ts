@@ -29,7 +29,8 @@ const item = (overrides: Partial<PillItemSpec> & Pick<PillItemSpec, 'key' | 'nam
 
 describe('pill budget', () => {
     it.each([
-        [160, 112, 48, 48],
+        // The subject never reserves more than half the row.
+        [160, 80, 80, 80],
         [240, 112, 128, 120],
         [400, 168, 232, 200],
         [600, 252, 348, 300],
@@ -48,8 +49,8 @@ describe('pill budget', () => {
         expect(result.badgeBudget).toBe(360);
     });
 
-    it('never reserves more than the row itself', () => {
-        expect(computePillBudget(80, 10_000)).toEqual({ subjectWidth: 80, badgeBudget: 0, maxBadgeWidth: 0 });
+    it('never reserves more than half of the row for the subject', () => {
+        expect(computePillBudget(80, 10_000)).toEqual({ subjectWidth: 40, badgeBudget: 40, maxBadgeWidth: 40 });
     });
 });
 
@@ -104,12 +105,12 @@ describe('pill planning', () => {
         expect(plan.overflowWidth).toBe(0);
     });
 
-    it('abbreviates before it collapses and keeps the important chips', () => {
+    it('degrades names before it hides a kind', () => {
         const plan = planPills(fiveRefs, computePillBudget(600, 10_000), measure);
-        expect(plan.visible[0]?.key).toBe('w1');
-        expect(plan.hidden.length).toBeGreaterThan(0);
-        expect(plan.hidden).not.toContain('w1');
-        expect(plan.overflowWidth).toBeGreaterThan(0);
+        expect(plan.hidden).toEqual([]);
+        expect(plan.visible).toHaveLength(fiveRefs.length);
+        expect(plan.visible.some((entry) => entry.level !== 'full')).toBe(true);
+        expect(plan.visible.some((entry) => entry.level === 'icon' || entry.level === 'initial')).toBe(true);
     });
 
     it('never renders a chip wider than the adaptive cap', () => {
@@ -120,7 +121,31 @@ describe('pill planning', () => {
         }
     });
 
-    it('collapses everything when even the overflow entry barely fits', () => {
+    it('never reduces the last reference to a lone +1', () => {
+        const refs = [
+            item({ key: 'a', name: 'alpha' }),
+            item({ key: 'b', name: 'beta' }),
+            item({ key: 'c', name: 'gamma' }),
+        ];
+        const plan = planPills(refs, { subjectWidth: 0, badgeBudget: 50, maxBadgeWidth: 100 }, measure);
+        expect(plan.hidden).toEqual([]);
+        expect(plan.overflowWidth).toBe(0);
+        expect(plan.visible).toHaveLength(3);
+        expect(plan.visible.some((entry) => entry.level === 'icon')).toBe(true);
+    });
+
+    it('shows the kind of a single reference that cannot fit the cap', () => {
+        const plan = planPills(
+            [item({ key: 'only', name: 'feature/parser' })],
+            { subjectWidth: 0, badgeBudget: 10, maxBadgeWidth: 10 },
+            measure,
+        );
+        expect(plan.hidden).toEqual([]);
+        expect(plan.visible).toHaveLength(1);
+        expect(plan.visible[0]?.level).toBe('icon');
+    });
+
+    it('collapses several references when even the overflow entry barely fits', () => {
         const plan = planPills(fiveRefs, { subjectWidth: 0, badgeBudget: 20, maxBadgeWidth: 20 }, measure);
         expect(plan.visible).toEqual([]);
         expect(plan.hidden).toHaveLength(fiveRefs.length);
@@ -142,19 +167,50 @@ describe('pill planning', () => {
         expect(planPills(fiveRefs, budget, measure)).toEqual(planPills(fiveRefs, budget, measure));
     });
 
-    it('keeps the natural width of a short name', () => {
-        const [candidate] = pillCandidates(item({ key: 'main', name: 'main' }), 420, measure);
-        const padding = DEFAULT_PILL_CHROME;
-        expect(candidate.width).toBeCloseTo(
-            padding.padding + padding.icon + padding.gap + measure('main', padding.nameFont, padding.nameWeight),
+    it('keeps the natural width of a full name', () => {
+        const candidates = pillCandidates(item({ key: 'main', name: 'main' }), 420, measure);
+        const full = candidates.find((candidate) => candidate.level === 'full');
+        const chrome = DEFAULT_PILL_CHROME;
+        expect(full?.width).toBeCloseTo(
+            chrome.padding + chrome.icon + chrome.gap + measure('main', chrome.nameFont, chrome.nameWeight),
             6,
         );
     });
 
+    it('sizes an icon-only chip by its kind and status alone', () => {
+        const chrome = DEFAULT_PILL_CHROME;
+        const [icon] = pillCandidates(item({ key: 'main', name: 'main' }), 420, measure);
+        expect(icon.level).toBe('icon');
+        expect(icon.text).toBe('');
+        expect(icon.width).toBeCloseTo(chrome.padding + chrome.icon, 6);
+
+        const [withStatus] = pillCandidates(item({ key: 'main', name: 'main', status: true }), 420, measure);
+        expect(withStatus.width).toBeCloseTo(chrome.padding + chrome.icon + chrome.gap + chrome.status, 6);
+    });
+
+    it('uses the first grapheme for the initial level without an ellipsis', () => {
+        const candidates = pillCandidates(
+            item({ key: 'w', name: 'default', kind: 'workspace', suffix: '@' }),
+            420,
+            measure,
+        );
+        const initial = candidates.find((candidate) => candidate.level === 'initial');
+        expect(initial?.text).toBe('d');
+        expect(initial?.remote).toBe('');
+    });
+
+    it('drops the remote qualifier once the name is gone', () => {
+        const candidates = pillCandidates(item({ key: 'r', name: 'main', remote: 'origin' }), 420, measure);
+        expect(candidates.find((candidate) => candidate.level === 'icon')?.remote).toBe('');
+        expect(candidates.find((candidate) => candidate.level === 'initial')?.remote).toBe('');
+        expect(candidates.find((candidate) => candidate.level === 'abbreviated')?.remote).toBe('@origin');
+    });
+
     it('shortens a long remote before it gives up the name', () => {
         const spec = item({ key: 'remote', name: 'main', remote: 'upstream-fork-of-the-parser' });
-        const [candidate] = pillCandidates(spec, 130, measure);
-        expect(candidate.remote).not.toBe('@upstream-fork-of-the-parser');
-        expect(candidate.remote.startsWith('@')).toBe(true);
+        const candidates = pillCandidates(spec, 130, measure);
+        const named = candidates.find((candidate) => candidate.remote !== '');
+        expect(named?.remote).not.toBe('@upstream-fork-of-the-parser');
+        expect(named?.remote.startsWith('@')).toBe(true);
     });
 });

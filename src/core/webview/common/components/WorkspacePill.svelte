@@ -67,9 +67,11 @@ let vscodeContext = $derived(
         style="--pill-accent: {accent}; {style}"
     >
         <span aria-hidden="true" class="codicon codicon-device-desktop"></span>
-        <span class="pill-label">
-            <span class="isolate-dir">{plannedLabel?.text ?? `${workspace}@`}</span>
-        </span>
+        {#if !plannedLabel || plannedLabel.text}
+            <span class="pill-label">
+                <span class="isolate-dir">{plannedLabel?.text ?? `${workspace}@`}</span>
+            </span>
+        {/if}
         {#if stale}
             <span role="img" aria-label={t('Stale workspace')} class="pill-status codicon codicon-clock warning"></span>
         {/if}

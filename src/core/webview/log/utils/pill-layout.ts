@@ -17,20 +17,28 @@
 
 export type PillKind = 'workspace' | 'bookmark' | 'trunk' | 'tag';
 
-export type PillLevel = 'full' | 'abbreviated' | 'compact';
+export type PillLevel = 'full' | 'abbreviated' | 'compact' | 'initial' | 'icon';
 
-export const PILL_LEVELS: readonly PillLevel[] = ['compact', 'abbreviated', 'full'];
+/** Cheapest first; the planner upgrades along this order. */
+export const PILL_LEVELS: readonly PillLevel[] = ['icon', 'initial', 'compact', 'abbreviated', 'full'];
 
-/** Relative readability value of each level, from the design spec. */
+/**
+ * Relative value of each level. Icon-only keeps a full interaction target and
+ * its kind, so it is worth more than collapsing the chip away.
+ */
 export const PILL_LEVEL_VALUE: Readonly<Record<PillLevel, number>> = {
     full: 100,
     abbreviated: 85,
-    compact: 50,
+    compact: 65,
+    initial: 45,
+    icon: 30,
 };
 
 export const PILL_MIN_SUBJECT = 112;
 export const PILL_SUBJECT_SHARE = 0.42;
 export const PILL_MAX_SUBJECT = 300;
+/** The subject never reserves more than half of the shared width. */
+export const PILL_MAX_SUBJECT_SHARE = 0.5;
 export const PILL_MIN_BADGE = 96;
 export const PILL_BADGE_SHARE = 0.5;
 export const PILL_MAX_BADGE = 420;
@@ -64,6 +72,7 @@ export function computePillBudget(sharedWidth: number, subjectWidth: number): Pi
     const subject = Math.min(
         Math.max(0, subjectWidth),
         clamp(PILL_MIN_SUBJECT, width * PILL_SUBJECT_SHARE, PILL_MAX_SUBJECT),
+        width * PILL_MAX_SUBJECT_SHARE,
         width,
     );
     const badgeBudget = Math.max(0, width - subject);
@@ -247,8 +256,8 @@ interface Candidate extends PillLabel {
     value: number;
 }
 
-function chromeWidth(status: boolean, chrome: PillChrome): number {
-    return chrome.padding + chrome.icon + chrome.gap + (status ? chrome.gap + chrome.status : 0);
+function chromeWidth(status: boolean, hasLabel: boolean, chrome: PillChrome): number {
+    return chrome.padding + chrome.icon + (hasLabel ? chrome.gap : 0) + (status ? chrome.gap + chrome.status : 0);
 }
 
 function remoteVariants(remote: string | undefined): string[] {
@@ -291,28 +300,75 @@ export function pillCandidates(
     const levels = nameLevels(spec.name, spec.kind);
     const candidates: Candidate[] = [];
     for (const level of PILL_LEVELS) {
-        const base = levels[level];
-        const text = `${base}${spec.suffix ?? ''}`;
-        const fitted = (remote: string): number =>
-            chromeWidth(Boolean(spec.status), chrome) +
-            measure(text, chrome.nameFont, chrome.nameWeight) +
-            (remote ? measure(remote, chrome.remoteFont, chrome.remoteWeight) : 0);
-        const remote = bestRemote(spec.remote, maxBadgeWidth, fitted);
-        if (!remote) {
+        const candidate = levelCandidate(spec, level, levels, measure, chrome, maxBadgeWidth);
+        if (!candidate || candidate.width > maxBadgeWidth) {
             continue;
         }
-        if (level !== 'full' && !isReadableName(base)) {
-            continue;
-        }
-        candidates.push({
-            level,
-            text,
-            remote: remote.remote,
-            width: Math.min(remote.width, maxBadgeWidth),
-            value: PILL_LEVEL_VALUE[level],
-        });
+        candidates.push(candidate);
     }
     return candidates;
+}
+
+function levelBaseText(spec: PillItemSpec, level: PillLevel, levels: NameLevels): string {
+    if (level === 'icon') {
+        return '';
+    }
+    if (level === 'initial') {
+        return initialName(spec.name);
+    }
+    return `${levels[level]}${spec.suffix ?? ''}`;
+}
+
+/** The first user-perceived character, with no ellipsis to waste space. */
+export function initialName(name: string): string {
+    return graphemes(name)[0] ?? '';
+}
+
+function levelCandidate(
+    spec: PillItemSpec,
+    level: PillLevel,
+    levels: NameLevels,
+    measure: MeasureText,
+    chrome: PillChrome,
+    maxBadgeWidth: number,
+): Candidate | undefined {
+    const base = levelBaseText(spec, level, levels);
+    if (level !== 'full' && level !== 'icon' && level !== 'initial' && !isReadableName(base)) {
+        return undefined;
+    }
+    // Icon-only and initial keep a bare kind; the remote only rides with a name.
+    const withRemote = level !== 'icon' && level !== 'initial';
+    const hasLabel = base.length > 0;
+    const fitted = (remote: string): number =>
+        chromeWidth(Boolean(spec.status), hasLabel, chrome) +
+        measure(base, chrome.nameFont, chrome.nameWeight) +
+        (remote ? measure(remote, chrome.remoteFont, chrome.remoteWeight) : 0);
+    const remote = withRemote ? bestRemote(spec.remote, maxBadgeWidth, fitted) : { remote: '', width: fitted('') };
+    if (!remote) {
+        return undefined;
+    }
+    return {
+        level,
+        text: base,
+        remote: remote.remote,
+        width: remote.width,
+        value: PILL_LEVEL_VALUE[level],
+    };
+}
+
+/**
+ * The chip's last resort before collapsing: icon, kind, and status, ignoring
+ * the width cap. Used only when a lone collapsed reference would otherwise
+ * become a `+1`, which conveys less than its kind does.
+ */
+export function iconOnlyCandidate(
+    spec: PillItemSpec,
+    measure: MeasureText,
+    chrome: PillChrome = DEFAULT_PILL_CHROME,
+): Candidate {
+    const hasLabel = false;
+    const width = chromeWidth(Boolean(spec.status), hasLabel, chrome) + measure('', chrome.nameFont, chrome.nameWeight);
+    return { level: 'icon', text: '', remote: '', width, value: PILL_LEVEL_VALUE.icon };
 }
 
 export interface PillPlanEntry {
@@ -372,6 +428,16 @@ function compareImportance(a: WorkingItem, b: WorkingItem): number {
     );
 }
 
+function forceIcon(spec: PillItemSpec, measure: MeasureText, chrome: PillChrome): WorkingItem {
+    const candidate = iconOnlyCandidate(spec, measure, chrome);
+    return {
+        spec,
+        candidates: [candidate],
+        chosen: candidate,
+        importance: importanceForRank(spec.rank),
+    };
+}
+
 function sortForDisplay(a: WorkingItem, b: WorkingItem): number {
     return (
         a.spec.order - b.spec.order || a.spec.name.localeCompare(b.spec.name) || a.spec.key.localeCompare(b.spec.key)
@@ -408,6 +474,26 @@ export function planPills(
     // A chip the cap cannot hold at any level is collapsed, not clipped.
     const unrenderable = specs.filter((spec) => !working.some((entry) => entry.spec.key === spec.key));
     if (working.length === 0) {
+        // A lone reference still shows its kind; `+1` alone would say less.
+        if (unrenderable.length === 1) {
+            const forced = forceIcon(unrenderable[0], measure, chrome);
+            return {
+                visible: [
+                    {
+                        key: forced.spec.key,
+                        level: forced.chosen.level,
+                        label: {
+                            level: forced.chosen.level,
+                            text: forced.chosen.text,
+                            remote: forced.chosen.remote,
+                        },
+                        width: forced.chosen.width,
+                    },
+                ],
+                hidden: [],
+                overflowWidth: 0,
+            };
+        }
         return {
             visible: [],
             hidden: unrenderable.map((spec) => spec.key),
@@ -470,12 +556,28 @@ export function planPills(
     // Two different references must not end up with the same visible name.
     resolveCollisions(visible, budget.badgeBudget, overflow);
 
+    // Never collapse down to a single `+1`: the last hidden chip keeps its
+    // kind, status and interaction target as an icon instead.
+    let hiddenItems = working.filter((item) => !visible.includes(item));
+    const hiddenSpecs = [
+        ...hiddenItems.map((item) => item.spec),
+        ...unrenderable.filter((spec) => !working.some((item) => item.spec.key === spec.key)),
+    ];
+    if (hiddenSpecs.length === 1) {
+        const spec = hiddenSpecs[0];
+        const existing = working.find((item) => item.spec.key === spec.key);
+        if (existing) {
+            existing.chosen = iconOnlyCandidate(spec, measure, chrome);
+            visible.push(existing);
+        } else {
+            visible.push(forceIcon(spec, measure, chrome));
+        }
+        hiddenItems = [];
+        overflow = 0;
+    }
+
     const display = [...visible].sort(sortForDisplay);
-    const hidden = working
-        .filter((item) => !visible.includes(item))
-        .sort(sortForDisplay)
-        .map((item) => item.spec.key)
-        .concat(unrenderable.map((spec) => spec.key));
+    const hidden = hiddenItems.sort(sortForDisplay).map((item) => item.spec.key);
     const overflowWidth = hidden.length > 0 ? PILL_OVERFLOW_WIDTH : 0;
     return {
         visible: display.map((item) => ({
@@ -497,6 +599,10 @@ export function planPills(
 function resolveCollisions(visible: WorkingItem[], badgeBudget: number, overflow: number): void {
     const seen = new Map<string, WorkingItem>();
     for (const item of [...visible].sort(sortForDisplay)) {
+        // Icon-only chips carry no name, so there is no text to collide.
+        if (!item.chosen.text) {
+            continue;
+        }
         const label = `${item.chosen.text}${item.chosen.remote}`;
         const clash = seen.get(label);
         if (!clash) {

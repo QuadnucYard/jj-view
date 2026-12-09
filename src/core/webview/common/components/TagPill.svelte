@@ -31,6 +31,8 @@ const remotePart = $derived(remoteSeparator === -1 ? '' : displayName.slice(remo
 // renders whole and CSS clips the tail.
 const plannedText = $derived(plannedLabel?.text ?? namePart);
 const plannedRemote = $derived(plannedLabel ? (plannedLabel.remote ?? '') : remotePart);
+// Icon-only chips keep their kind, status and chrome but drop the name.
+const showLabel = $derived(plannedLabel ? Boolean(plannedLabel.text || plannedLabel.remote) : true);
 /* Tag identity is green; existence, not age, changes its chrome. */
 const accent = $derived('var(--vscode-charts-green, var(--vscode-foreground))');
 </script>
@@ -53,9 +55,11 @@ const accent = $derived('var(--vscode-charts-green, var(--vscode-foreground))');
         style="--pill-accent: {accent}; {style}"
     >
         <span aria-hidden="true" class="codicon codicon-tag"></span>
-        <span class="pill-label">
-            {plannedText}{#if plannedRemote}<span class="pill-remote">{plannedRemote}</span>{/if}
-        </span>
+        {#if showLabel}
+            <span class="pill-label">
+                {plannedText}{#if plannedRemote}<span class="pill-remote">{plannedRemote}</span>{/if}
+            </span>
+        {/if}
     </BasePill>
 </span>
 

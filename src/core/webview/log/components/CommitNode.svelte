@@ -371,21 +371,19 @@ function fontSpec(style: CSSStyleDeclaration, fallbackWeight: number, fallbackSi
 }
 
 $effect(() => {
-    if (labelFont || typeof document === 'undefined') {
+    if (typeof document === 'undefined' || (labelFont && subjectFont)) {
         return;
     }
-    const label = document.querySelector('.pills-group .pill-label');
-    if (!label) {
-        return;
+    const label = labelFont ? undefined : document.querySelector('.pills-group .pill-label');
+    if (label) {
+        const labelStyle = getComputedStyle(label);
+        labelFont = fontSpec(labelStyle, 500, 11.5);
+        const remote = document.querySelector('.pills-group .pill-remote');
+        remoteFont = remote ? fontSpec(getComputedStyle(remote), 500, 10) : `500 10px ${labelStyle.fontFamily}`;
     }
-    const labelStyle = getComputedStyle(label);
-    labelFont = fontSpec(labelStyle, 500, 11.5);
-    const remote = document.querySelector('.pills-group .pill-remote');
-    remoteFont = remote ? fontSpec(getComputedStyle(remote), 500, 10) : `500 10px ${labelStyle.fontFamily}`;
-    const subject = document.querySelector('.commit-row .commit-desc');
+    const subject = subjectFont ? undefined : document.querySelector('.commit-row .commit-desc');
     if (subject) {
-        const subjectStyle = getComputedStyle(subject);
-        subjectFont = fontSpec(subjectStyle, 400, 13);
+        subjectFont = fontSpec(getComputedStyle(subject), 400, 13);
     }
 });
 

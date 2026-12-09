@@ -60,6 +60,8 @@ const remotePart = $derived(remoteSeparator === -1 ? '' : label.slice(remoteSepa
 // pane, drag preview) the name renders whole and CSS clips the tail.
 const plannedText = $derived(plannedLabel?.text ?? namePart);
 const plannedRemote = $derived(plannedLabel ? (plannedLabel.remote ?? '') : remotePart);
+// Icon-only chips keep their kind, status and chrome but drop the name.
+const showLabel = $derived(plannedLabel ? Boolean(plannedLabel.text || plannedLabel.remote) : true);
 const bookmarkTitle = $derived.by(() => {
     if (isRemote) {
         return [
@@ -116,9 +118,11 @@ let vscodeContext = $derived(
         {:else}
             <span role="img" aria-label={syncStatus ?? 'Local only'} class="codicon codicon-bookmark"></span>
         {/if}
-        <span class="pill-label">
-            {plannedText}{#if plannedRemote}<span class="pill-remote">{plannedRemote}</span>{/if}
-        </span>
+        {#if showLabel}
+            <span class="pill-label">
+                {plannedText}{#if plannedRemote}<span class="pill-remote">{plannedRemote}</span>{/if}
+            </span>
+        {/if}
         {#if bookmark.conflict}
             <span
                 role="img"
