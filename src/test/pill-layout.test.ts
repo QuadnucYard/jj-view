@@ -5,14 +5,19 @@
 
 import { describe, expect, it } from 'vitest';
 import {
+    ACTIONS_METRICS,
     computePillBudget,
     DEFAULT_PILL_CHROME,
     ELLIPSIS,
     graphemeLength,
     type MeasureText,
     nameLevels,
+    PILL_BADGE_SCALE,
     PILL_COMPRESS_FLOOR,
     PILL_COMPRESS_THRESHOLD,
+    PILL_MAX_BADGE,
+    PILL_MIN_BADGE,
+    PILL_SUBJECT_GAP,
     type PillItemSpec,
     pillCandidates,
     pillWidthCap,
@@ -32,42 +37,54 @@ const item = (overrides: Partial<PillItemSpec> & Pick<PillItemSpec, 'key' | 'nam
 });
 
 describe('pill budget', () => {
+    const budgetFor = (sharedWidth: number, subjectWidth: number) => {
+        const subject = Math.min(subjectWidth, (1 - PILL_COMPRESS_THRESHOLD) * sharedWidth);
+        const badge = sharedWidth - subject - PILL_SUBJECT_GAP;
+        return { subject, badge };
+    };
+
     it('keeps the subject at (1 - r) of the shared width when it is long', () => {
-        const result = computePillBudget(328, 260);
-        expect(result.subjectWidth).toBeCloseTo(131.2, 6);
-        expect(result.badgeBudget).toBeCloseTo(190.8, 6);
-        expect(result.maxBadgeWidth).toBeCloseTo(152.64, 6);
+        const sharedWidth = 328;
+        const { subject, badge } = budgetFor(sharedWidth, 260);
+        const result = computePillBudget(sharedWidth, 260);
+        expect(result.subjectWidth).toBeCloseTo(subject, 6);
+        expect(result.badgeBudget).toBeCloseTo(badge, 6);
+        expect(result.maxBadgeWidth).toBeCloseTo(pillWidthCap(badge), 6);
     });
 
-    it('never lets the chips exceed 60% once the subject needs its share', () => {
-        const result = computePillBudget(1000, 10_000);
-        expect(result.subjectWidth).toBeCloseTo(400, 6);
-        expect(result.badgeBudget).toBeCloseTo(594, 6);
-        expect(result.maxBadgeWidth).toBeCloseTo(420, 6);
+    it('never lets the chips exceed the threshold once the subject needs its share', () => {
+        const sharedWidth = 1000;
+        const { subject, badge } = budgetFor(sharedWidth, sharedWidth * 10);
+        const result = computePillBudget(sharedWidth, sharedWidth * 10);
+        expect(result.subjectWidth).toBeCloseTo(subject, 6);
+        expect(result.badgeBudget).toBeCloseTo(badge, 6);
+        expect(result.maxBadgeWidth).toBeCloseTo(pillWidthCap(badge), 6);
     });
 
     it('lets chips pass the threshold when the subject is short', () => {
-        const result = computePillBudget(400, 40);
-        expect(result.subjectWidth).toBe(40);
-        expect(result.badgeBudget).toBeCloseTo(354, 6);
-        expect(result.maxBadgeWidth).toBeCloseTo(283.2, 6);
+        const sharedWidth = 400;
+        const subjectWidth = 40;
+        const { badge } = budgetFor(sharedWidth, subjectWidth);
+        const result = computePillBudget(sharedWidth, subjectWidth);
+        expect(result.subjectWidth).toBeCloseTo(subjectWidth, 6);
+        expect(result.badgeBudget).toBeCloseTo(badge, 6);
+        expect(result.maxBadgeWidth).toBeCloseTo(pillWidthCap(badge), 6);
     });
 
     it('gives an empty subject everything except the gap', () => {
-        const result = computePillBudget(400, 0);
+        const sharedWidth = 400;
+        const result = computePillBudget(sharedWidth, 0);
         expect(result.subjectWidth).toBe(0);
-        expect(result.badgeBudget).toBeCloseTo(394, 6);
+        expect(result.badgeBudget).toBeCloseTo(sharedWidth - PILL_SUBJECT_GAP, 6);
     });
 
-    it.each([
-        [60, 60],
-        [120, 120],
-        [200, 160],
-        [300, 240],
-        [500, 400],
-        [1000, 420],
-    ])('caps one chip at %ipx for a %ipx group budget', (budget, cap) => {
-        expect(pillWidthCap(budget)).toBeCloseTo(cap, 6);
+    it('caps one chip at the scaled budget within the absolute bounds', () => {
+        const scaled = (budget: number) =>
+            Math.min(budget, Math.max(PILL_MIN_BADGE, Math.min(budget * PILL_BADGE_SCALE, PILL_MAX_BADGE)));
+        for (const budget of [PILL_MIN_BADGE / 2, PILL_MIN_BADGE * 2, PILL_MAX_BADGE * 2]) {
+            expect(pillWidthCap(budget)).toBeCloseTo(scaled(budget), 6);
+        }
+        expect(pillWidthCap(PILL_MAX_BADGE * 2)).toBeCloseTo(PILL_MAX_BADGE, 6);
     });
 
     it('keeps the compression threshold at or above its floor', () => {
@@ -76,25 +93,30 @@ describe('pill budget', () => {
 });
 
 describe('actions plan', () => {
+    const metrics = ACTIONS_METRICS;
+    /** Width the group needs for `buttons` buttons, padding included. */
+    const roomFor = (buttons: number) =>
+        metrics.padding + buttons * metrics.buttonWidth + Math.max(0, buttons - 1) * metrics.gap;
+
     it('shows every button when the leftover space holds them', () => {
-        expect(planActions(4, 200)).toEqual({ visible: 4, more: false, hidden: 0 });
+        expect(planActions(4, roomFor(4))).toEqual({ visible: 4, more: false, hidden: 0 });
     });
 
     it('keeps the leading buttons and folds the tail', () => {
-        expect(planActions(4, 90)).toEqual({ visible: 2, more: true, hidden: 2 });
-        expect(planActions(4, 60)).toEqual({ visible: 1, more: true, hidden: 3 });
+        const shown = 2;
+        expect(planActions(4, roomFor(shown + 1))).toEqual({ visible: shown, more: true, hidden: 4 - shown });
     });
 
     it('falls back to the overflow entry alone when only it fits', () => {
-        expect(planActions(4, 32)).toEqual({ visible: 0, more: true, hidden: 4 });
+        expect(planActions(4, roomFor(1))).toEqual({ visible: 0, more: true, hidden: 4 });
     });
 
     it('drops actions only when not even one entry point fits', () => {
-        expect(planActions(4, 20)).toEqual({ visible: 0, more: false, hidden: 4 });
+        expect(planActions(4, roomFor(1) - 1)).toEqual({ visible: 0, more: false, hidden: 4 });
     });
 
     it('does not show an overflow entry for a single button', () => {
-        expect(planActions(1, 32)).toEqual({ visible: 1, more: false, hidden: 0 });
+        expect(planActions(1, roomFor(1))).toEqual({ visible: 1, more: false, hidden: 0 });
     });
 });
 

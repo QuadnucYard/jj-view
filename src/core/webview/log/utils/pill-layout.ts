@@ -92,11 +92,12 @@ export function pillWidthCap(badgeBudget: number): number {
 /** Metrics of one action button and the group that holds them. */
 export interface ActionsMetrics {
     buttonWidth: number;
+    buttonHeight: number;
     gap: number;
     padding: number;
 }
 
-export const ACTIONS_METRICS: ActionsMetrics = { buttonWidth: 24, gap: 2, padding: 6 };
+export const ACTIONS_METRICS: ActionsMetrics = { buttonWidth: 20, buttonHeight: 24, gap: 2, padding: 6 };
 
 export interface ActionsPlan {
     /** Leading buttons that fit, in order. */

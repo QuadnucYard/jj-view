@@ -6,7 +6,7 @@
 import type { ActionPayload, CommitAction } from '../../../host/ipc/log-view-schemas';
 import { t } from '../../../l10n';
 import { IconButton } from '../../common/components';
-import { planActions } from '../utils/pill-layout';
+import { ACTIONS_METRICS, planActions } from '../utils/pill-layout';
 
 interface Props {
     /** Hover or keyboard focus. Hiding never changes layout. */
@@ -133,6 +133,7 @@ function run(action: CommitAction, event: MouseEvent): void {
         bind:this={root}
         class="commit-row-actions"
         class:shown={visible}
+        style="--actions-button-width: {ACTIONS_METRICS.buttonWidth}px; --actions-button-height: {ACTIONS_METRICS.buttonHeight}px; --actions-gap: {ACTIONS_METRICS.gap}px; --actions-padding: {ACTIONS_METRICS.padding}px"
         aria-hidden={!visible}
         inert={!visible}
         data-vscode-context={JSON.stringify({
@@ -207,19 +208,22 @@ function run(action: CommitAction, event: MouseEvent): void {
         transform: translateY(-50%);
         display: flex;
         align-items: center;
-        gap: 2px;
-        padding: 0 3px;
+        gap: var(--actions-gap);
+        padding: 0 calc(var(--actions-padding) / 2);
         border-radius: 4px;
         z-index: 2;
         visibility: hidden;
         pointer-events: none;
     }
 
-    /* Keep the buttons square; the plan fits them with this exact stride. */
+    /*
+     * The metrics come from ACTIONS_METRICS, so the planner and the layout
+     * can never drift apart.
+     */
     .commit-row-actions :global(.icon-button) {
-        flex: 0 0 24px;
-        width: 24px;
-        height: 24px;
+        flex: 0 0 var(--actions-button-width);
+        width: var(--actions-button-width);
+        height: var(--actions-button-height);
     }
 
     /*

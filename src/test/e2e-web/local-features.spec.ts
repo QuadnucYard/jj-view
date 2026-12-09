@@ -160,6 +160,11 @@ test('compact actions list the row actions without moving the layout', async ({ 
         'release/candidate-branch',
         'hotfix/widen-the-actions-region',
         'experiment/second-idea',
+        'feature/fill-the-row-with-references',
+        'chore/longer-name-for-the-test',
+        'bugfix/one-more-reference',
+        'docs/another-reference',
+        'test/final-reference',
     ]) {
         testRepo.bookmark(name, '@');
     }
