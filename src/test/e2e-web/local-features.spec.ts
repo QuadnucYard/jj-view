@@ -3,7 +3,15 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 import * as path from 'node:path';
-import { ARTIFACT_DIR, expect, recordGifFlow, test, waitForScmReady, widenLogPane } from './standalone-fixture';
+import {
+    ARTIFACT_DIR,
+    expect,
+    recordGifFlow,
+    resizeLogPane,
+    test,
+    waitForScmReady,
+    widenLogPane,
+} from './standalone-fixture';
 
 test('describes a graph revision and persists hover-action visibility', async ({ page, server, testRepo }) => {
     testRepo.writeFile('feature.txt', 'feature content\n');
@@ -88,6 +96,30 @@ test('opens the combined description editor before squashing descendants', async
     await expect(editor).toHaveCount(0);
 });
 
+test('keeps actions hidden after a plain click until hovered', async ({ page, server, testRepo }) => {
+    testRepo.writeFile('a.txt', 'a\n');
+    testRepo.describe('click actions');
+    const changeId = testRepo.getChangeId('@');
+    testRepo.new();
+    await page.goto(server.serverUrl);
+    await waitForScmReady(page);
+
+    const row = page.locator(`.commit-row[data-change-id="${changeId}"]`);
+    await expect(row).toBeVisible();
+    const describeButton = row.getByRole('button', { name: 'Describe', exact: true });
+
+    await row.click();
+    await expect(row).toHaveAttribute('aria-selected', 'true');
+    await page.mouse.move(4, 4);
+    await expect(describeButton).toBeHidden();
+
+    await row.hover();
+    await expect(describeButton).toBeVisible();
+    await page.mouse.move(4, 4);
+    await expect(describeButton).toBeHidden();
+    await expect(row).toHaveAttribute('aria-selected', 'true');
+});
+
 test('compact actions list the row actions without moving the layout', async ({ page, server, testRepo }) => {
     testRepo.writeFile('a.txt', 'a\n');
     testRepo.describe('compact actions');
@@ -95,6 +127,8 @@ test('compact actions list the row actions without moving the layout', async ({ 
     testRepo.new();
     await page.goto(server.serverUrl);
     await waitForScmReady(page);
+    // Only a genuinely narrow pane collapses the buttons into one entry point.
+    await resizeLogPane(page, -140);
 
     const row = page.locator(`.commit-row[data-change-id="${changeId}"]`);
     await expect(row).toBeVisible();

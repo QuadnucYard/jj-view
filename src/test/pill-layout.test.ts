@@ -88,11 +88,12 @@ describe('pill budget', () => {
 
 describe('actions safety area', () => {
     it.each([
-        [320, 'full'],
+        [190, 'full'],
+        [284, 'full'],
         [500, 'full'],
-        [319, 'compact'],
-        [180, 'compact'],
-        [179, 'none'],
+        [189, 'compact'],
+        [110, 'compact'],
+        [109, 'none'],
         [60, 'none'],
     ])('reports %s as %s', (width, mode) => {
         expect(actionsModeFor(width)).toBe(mode);

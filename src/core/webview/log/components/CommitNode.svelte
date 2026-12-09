@@ -574,7 +574,12 @@ $effect(() => {
                   descendantCount,
               }}
     use:dragManager.droppable={() => commit.change_id}
-    onfocusin={() => (isFocused = true)}
+    onfocusin={(event) => {
+        // Keyboard focus reveals the actions; a click that merely focuses the
+        // row must not leave them pinned open.
+        const target = event.target;
+        isFocused = target instanceof HTMLElement && target.matches(':focus-visible');
+    }}
     onfocusout={() => (isFocused = false)}
     onclick={(e) => {
         e.stopPropagation();

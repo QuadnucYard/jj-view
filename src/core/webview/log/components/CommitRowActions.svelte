@@ -176,10 +176,32 @@ function run(action: CommitAction, event: MouseEvent): void {
         pointer-events: none;
     }
 
+    /*
+     * Frosted surface: the subject continues underneath, so a blurred,
+     * translucent backdrop keeps the buttons legible instead of mixing with
+     * the text behind them.
+     */
     .commit-row-actions.shown {
         visibility: visible;
         pointer-events: auto;
-        background-color: var(--vscode-list-hoverBackground);
+        background-color: color-mix(in srgb, var(--vscode-sideBar-background) 68%, transparent);
+        backdrop-filter: blur(6px) saturate(120%);
+        -webkit-backdrop-filter: blur(6px) saturate(120%);
+        box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--vscode-foreground) 9%, transparent);
+    }
+
+    /* Fade the surface toward the subject instead of cutting it off. */
+    .commit-row-actions.shown::before {
+        content: '';
+        position: absolute;
+        inset: 0 auto 0 -12px;
+        width: 12px;
+        background: linear-gradient(
+            to left,
+            color-mix(in srgb, var(--vscode-sideBar-background) 68%, transparent),
+            transparent
+        );
+        pointer-events: none;
     }
 
     .actions-more {

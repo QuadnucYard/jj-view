@@ -93,14 +93,15 @@ export function pillWidthCap(badgeBudget: number): number {
 
 export type ActionsMode = 'full' | 'compact' | 'none';
 
-export const ACTIONS_FULL_MIN = 320;
-export const ACTIONS_COMPACT_MIN = 180;
+/** Full buttons stay unless the content area is genuinely tiny. */
+export const ACTIONS_FULL_MIN = 190;
+export const ACTIONS_COMPACT_MIN = 110;
 
 /**
  * Which actions the view shows at a given content width. The width is the
- * content area after graph, change ID and metadata columns, before the
- * actions area itself. The decision is made once per view so every row shows
- * the same actions.
+ * content area after graph, change ID and metadata columns. The decision is
+ * made once per view so every row shows the same actions; only a genuinely
+ * narrow row falls back to the single entry point.
  */
 export function actionsModeFor(contentWidth: number): ActionsMode {
     if (contentWidth >= ACTIONS_FULL_MIN) {
