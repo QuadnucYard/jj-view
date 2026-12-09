@@ -85,8 +85,9 @@ trunkTest('marks the graph trunk bookmark and includes its remote', async ({ pag
                     await window.__JJ_VIEW_ENV__?.config.update?.('appearance.theme', themeName);
                 }, theme);
                 await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
-                // Trunk is the purple role on the bookmark glyph, not a second icon.
+                // Trunk swaps the kind glyph for the branch icon: one icon, no marker.
                 await expect(trunk.locator('.codicon')).toHaveCount(1);
+                await expect(trunk.locator('.codicon-git-branch')).toHaveCount(1);
                 await log.screenshot({ path: path.join(ARTIFACT_DIR, `graph-trunk-bookmark-${theme}.png`) });
                 await capture();
             }

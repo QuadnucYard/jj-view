@@ -111,13 +111,13 @@ let vscodeContext = $derived(
         style={pillStyle}
     >
         {#if bookmark.conflict || isUnsynced}
-            <span aria-hidden="true" class="codicon codicon-bookmark"></span>
+            <!-- Trunk swaps the kind glyph rather than adding a second one. -->
+            <span aria-hidden="true" class="codicon {trunk ? 'codicon-git-branch' : 'codicon-bookmark'}"></span>
         {:else}
-            <!-- One main icon per chip: trunk is a role (purple), not a second glyph. -->
             <span
                 role="img"
                 aria-label={trunk ? `${t('Trunk bookmark')}, ${syncStatus ?? 'Local only'}` : syncStatus ?? 'Local only'}
-                class="codicon codicon-bookmark"
+                class="codicon {trunk ? 'codicon-git-branch' : 'codicon-bookmark'}"
             ></span>
         {/if}
         {#if showLabel}
