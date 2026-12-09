@@ -55,6 +55,7 @@ let vscodeContext = $derived(
 <span
     data-vscode-context={vscodeContext}
     class="workspace-wrapper"
+    data-ref-name={workspace}
     class:stale
     class:missing
     class:current

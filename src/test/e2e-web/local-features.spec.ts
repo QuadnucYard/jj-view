@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 import * as path from 'node:path';
-import { ARTIFACT_DIR, expect, recordGifFlow, test, waitForScmReady } from './standalone-fixture';
+import { ARTIFACT_DIR, expect, recordGifFlow, test, waitForScmReady, widenLogPane } from './standalone-fixture';
 
 test('describes a graph revision and persists hover-action visibility', async ({ page, server, testRepo }) => {
     testRepo.writeFile('feature.txt', 'feature content\n');
@@ -12,6 +12,8 @@ test('describes a graph revision and persists hover-action visibility', async ({
     testRepo.new();
     await page.goto(server.serverUrl);
     await waitForScmReady(page);
+    // Full action buttons need the wide layout; narrow panes keep one entry point.
+    await widenLogPane(page);
     const row = page.locator(`.commit-row[data-change-id="${changeId}"]`);
     await expect(row).toBeVisible();
     await recordGifFlow(

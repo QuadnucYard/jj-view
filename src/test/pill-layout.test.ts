@@ -5,14 +5,18 @@
 
 import { describe, expect, it } from 'vitest';
 import {
+    actionsModeFor,
     computePillBudget,
     DEFAULT_PILL_CHROME,
     ELLIPSIS,
     graphemeLength,
     type MeasureText,
     nameLevels,
+    PILL_COMPRESS_FLOOR,
+    PILL_COMPRESS_THRESHOLD,
     type PillItemSpec,
     pillCandidates,
+    pillWidthCap,
     plannedDisplayName,
     planPills,
 } from '../core/webview/log/utils/pill-layout';
@@ -28,29 +32,59 @@ const item = (overrides: Partial<PillItemSpec> & Pick<PillItemSpec, 'key' | 'nam
 });
 
 describe('pill budget', () => {
-    it.each([
-        // The subject never reserves more than half the row.
-        [160, 80, 80, 80],
-        [240, 112, 128, 120],
-        [400, 168, 232, 200],
-        [600, 252, 348, 300],
-        [1000, 300, 700, 420],
-        [2400, 300, 2100, 420],
-    ])('splits %ipx with a long subject into %i / %i / %i', (shared, subject, budget, cap) => {
-        const result = computePillBudget(shared, 10_000);
-        expect(result.subjectWidth).toBeCloseTo(subject, 6);
-        expect(result.badgeBudget).toBeCloseTo(budget, 6);
-        expect(result.maxBadgeWidth).toBeCloseTo(cap, 6);
+    it('keeps the subject at (1 - r) of the shared width when it is long', () => {
+        const result = computePillBudget(328, 260);
+        expect(result.subjectWidth).toBeCloseTo(131.2, 6);
+        expect(result.badgeBudget).toBeCloseTo(190.8, 6);
+        expect(result.maxBadgeWidth).toBeCloseTo(152.64, 6);
     });
 
-    it('keeps a short subject at its natural width', () => {
+    it('never lets the chips exceed 60% once the subject needs its share', () => {
+        const result = computePillBudget(1000, 10_000);
+        expect(result.subjectWidth).toBeCloseTo(400, 6);
+        expect(result.badgeBudget).toBeCloseTo(594, 6);
+        expect(result.maxBadgeWidth).toBeCloseTo(420, 6);
+    });
+
+    it('lets chips pass the threshold when the subject is short', () => {
         const result = computePillBudget(400, 40);
         expect(result.subjectWidth).toBe(40);
-        expect(result.badgeBudget).toBe(360);
+        expect(result.badgeBudget).toBeCloseTo(354, 6);
+        expect(result.maxBadgeWidth).toBeCloseTo(283.2, 6);
     });
 
-    it('never reserves more than half of the row for the subject', () => {
-        expect(computePillBudget(80, 10_000)).toEqual({ subjectWidth: 40, badgeBudget: 40, maxBadgeWidth: 40 });
+    it('gives an empty subject everything except the gap', () => {
+        const result = computePillBudget(400, 0);
+        expect(result.subjectWidth).toBe(0);
+        expect(result.badgeBudget).toBeCloseTo(394, 6);
+    });
+
+    it.each([
+        [60, 60],
+        [120, 120],
+        [200, 160],
+        [300, 240],
+        [500, 400],
+        [1000, 420],
+    ])('caps one chip at %ipx for a %ipx group budget', (budget, cap) => {
+        expect(pillWidthCap(budget)).toBeCloseTo(cap, 6);
+    });
+
+    it('keeps the compression threshold at or above its floor', () => {
+        expect(PILL_COMPRESS_THRESHOLD).toBeGreaterThanOrEqual(PILL_COMPRESS_FLOOR);
+    });
+});
+
+describe('actions safety area', () => {
+    it.each([
+        [320, 'full'],
+        [500, 'full'],
+        [319, 'compact'],
+        [180, 'compact'],
+        [179, 'none'],
+        [60, 'none'],
+    ])('reports %s as %s', (width, mode) => {
+        expect(actionsModeFor(width)).toBe(mode);
     });
 });
 

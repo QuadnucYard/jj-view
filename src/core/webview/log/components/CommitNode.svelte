@@ -7,7 +7,7 @@ import { isRootCommit } from '../../../../utils/jj-utils';
 import type { ActionPayload, CommitAction } from '../../../host/ipc/log-view-schemas';
 import type { JjBookmark, JjLogEntry, JjWorkspace } from '../../../jj-types';
 import { t } from '../../../l10n';
-import { BookmarkPill, IconButton, TagPill, WorkspacePill } from '../../common/components';
+import { BookmarkPill, TagPill, WorkspacePill } from '../../common/components';
 import { getPillAge } from '../../common/utils/pill-age';
 import { getRefBadges, getTrunkBadge } from '../../common/utils/ref-badges';
 import type { DragManager } from '../drag-manager.svelte';
@@ -15,12 +15,15 @@ import { type BookmarkCounterparts, getGraphBookmarkBadges } from '../utils/book
 import { formatCommitTooltip } from '../utils/commit-tooltip';
 import { computeCommitActions } from '../utils/commit-utils';
 import {
+    ACTIONS_CONTENT_GAP,
+    actionsModeFor,
     computePillBudget,
     type MeasureText,
     type PillItemSpec,
     type PillPlanEntry,
     planPills,
 } from '../utils/pill-layout';
+import CommitRowActions from './CommitRowActions.svelte';
 import DraggableBookmark from './DraggableBookmark.svelte';
 import DraggableTag from './DraggableTag.svelte';
 
@@ -445,10 +448,37 @@ function estimateTextFallback(text: string): number {
     return text.length * 13 * 0.55;
 }
 
+let rowEl: HTMLElement | undefined;
 let rowWidth = $state(0);
+let actionsWidth = $state(0);
+let isFocused = $state(false);
 let overflowOpen = $state(false);
 
-const pillBudget = $derived(computePillBudget(rowWidth, subjectNaturalWidth));
+/** Actions mode is a property of the content width, identical on every row. */
+const actionsMode = $derived(actionsModeFor(rowWidth));
+/** Hover and keyboard focus reveal the reserved actions; layout never moves. */
+const showActions = $derived((isHovered || isFocused) && !dragManager.isDragging && !(selectionCount > 1));
+const chipWidth = $derived(Math.max(0, rowWidth - actionsWidth - (actionsMode === 'none' ? 0 : ACTIONS_CONTENT_GAP)));
+
+function openActionsMenu(event: MouseEvent): void {
+    event.stopPropagation();
+    const row = rowEl;
+    if (!row) {
+        return;
+    }
+    const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
+    row.dispatchEvent(
+        new MouseEvent('contextmenu', {
+            bubbles: true,
+            cancelable: true,
+            button: 2,
+            clientX: rect.left + rect.width / 2,
+            clientY: rect.bottom,
+        }),
+    );
+}
+
+const pillBudget = $derived(computePillBudget(chipWidth, subjectNaturalWidth));
 const pillPlan = $derived(planPills(pillSpecs, pillBudget, measureText));
 const pillItemsByKey = $derived(new Map(pillItems.map((item) => [item.key, item])));
 const pillPlanByKey = $derived(new Map(pillPlan.visible.map((entry) => [entry.key, entry])));
@@ -540,6 +570,7 @@ $effect(() => {
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 <div
     class="commit-row"
+    bind:this={rowEl}
     class:working-copy={isCurrentWorkingCopy}
     role="option"
     aria-selected={isSelected}
@@ -563,6 +594,8 @@ $effect(() => {
                   descendantCount,
               }}
     use:dragManager.droppable={() => commit.change_id}
+    onfocusin={() => (isFocused = true)}
+    onfocusout={() => (isFocused = false)}
     onclick={(e) => {
         e.stopPropagation();
         const multiSelect = e.ctrlKey || e.metaKey;
@@ -719,6 +752,18 @@ $effect(() => {
                 {descriptionFirstLine}
             </span>
             </span>
+
+        {#if actionsMode !== 'none'}
+            <CommitRowActions
+                mode={actionsMode === 'compact' ? 'compact' : 'full'}
+                shown={showActions}
+                changeId={commit.change_id}
+                actions={visibleActions}
+                {onAction}
+                onMore={openActionsMenu}
+                onWidthChange={(width) => (actionsWidth = width)}
+            />
+        {/if}
         </div>
 
         <!-- Code Forge Info -->
@@ -852,98 +897,6 @@ $effect(() => {
             </div>
         {/if}
     </div>
-        <!-- Overlay Actions -->
-        {#if isHovered && !dragManager.isDragging && !(selectionCount > 1)}
-            <div
-                class="hover-actions"
-                data-vscode-context={JSON.stringify({
-                    webviewSection: 'commitActions',
-                    'jj.newChildVisible': visibleActions.newChild,
-                    'jj.editVisible': visibleActions.edit,
-                    'jj.squashVisible': visibleActions.squash,
-                    'jj.abandonVisible': visibleActions.abandon,
-                    'jj.describeVisible': visibleActions.describe,
-                    preventDefaultContextMenuItems: true,
-                })}
-                style:background={isSelected
-                    ? 'linear-gradient(var(--vscode-list-inactiveSelectionBackground), var(--vscode-list-inactiveSelectionBackground)), var(--vscode-sideBar-background)'
-                    : isConflict
-                      ? 'linear-gradient(color-mix(in srgb, transparent, var(--vscode-charts-red) 20%), color-mix(in srgb, transparent, var(--vscode-charts-red) 20%)), var(--vscode-sideBar-background)'
-                      : 'linear-gradient(var(--vscode-list-hoverBackground), var(--vscode-list-hoverBackground)), var(--vscode-sideBar-background)'}
-            >
-                {#if visibleActions.describe}
-                    <IconButton
-                        title={t('Describe')}
-                        icon="codicon-edit"
-                        onClick={(e) => { e.stopPropagation(); onAction('describe', { changeId: commit.change_id }); }}
-                        contextData={{ webviewSection: 'commitAction', 'jj.actionId': 'describe', actionTitle: 'Describe' }}
-                    />
-                {/if}
-                {#if visibleActions.newChild}
-                    <IconButton
-                        title={t('New Child')}
-                        icon="codicon-plus"
-                        onClick={(e) => {
-                            e.stopPropagation();
-                            onAction('newChild', { changeId: commit.change_id });
-                        }}
-                        contextData={{
-                            webviewSection: 'commitAction',
-                            'jj.actionId': 'newChild',
-                            actionTitle: t('New Child'),
-                        }}
-                    />
-                {/if}
-
-                {#if visibleActions.edit}
-                    <IconButton
-                        title={t('Edit Commit')}
-                        icon="codicon-sign-in"
-                        onClick={(e) => {
-                            e.stopPropagation();
-                            onAction('edit', { changeId: commit.change_id });
-                        }}
-                        contextData={{
-                            webviewSection: 'commitAction',
-                            'jj.actionId': 'edit',
-                            actionTitle: t('Edit'),
-                        }}
-                    />
-                {/if}
-
-                {#if visibleActions.squash}
-                    <IconButton
-                        title={t('Squash')}
-                        icon="codicon-arrow-down"
-                        onClick={(e) => {
-                            e.stopPropagation();
-                            onAction('squash', { changeId: commit.change_id });
-                        }}
-                        contextData={{
-                            webviewSection: 'commitAction',
-                            'jj.actionId': 'squash',
-                            actionTitle: t('Squash'),
-                        }}
-                    />
-                {/if}
-
-                {#if visibleActions.abandon}
-                    <IconButton
-                        title={t('Abandon')}
-                        icon="codicon-trash"
-                        onClick={(e) => {
-                            e.stopPropagation();
-                            onAction('abandon', { changeId: commit.change_id });
-                        }}
-                        contextData={{
-                            webviewSection: 'commitAction',
-                            'jj.actionId': 'abandon',
-                            actionTitle: t('Abandon'),
-                        }}
-                    />
-                {/if}
-            </div>
-        {/if}
 </div>
 
 <style>
@@ -1028,25 +981,6 @@ $effect(() => {
         margin-left: 4px;
         color: var(--vscode-charts-purple, var(--vscode-descriptionForeground));
         font-size: 12px;
-    }
-
-    /*
-     * Actions overlay the tail of the row: never the reference chips that sit
-     * ahead of the subject, and never where the pointer rests on the subject.
-     */
-    .hover-actions {
-        position: absolute;
-        right: 8px;
-        top: 50%;
-        transform: translateY(-50%);
-        display: flex;
-        align-items: center;
-        padding-left: 20px;
-        mask-image: linear-gradient(to left, black 60%, transparent 100%);
-        -webkit-mask-image: linear-gradient(to left, black 60%, transparent 100%);
-        z-index: 1;
-        height: 100%;
-        padding-left: 0;
     }
 
     .right-column {

@@ -28,7 +28,7 @@ test.describe('Standalone Web Multirepo Workspace', () => {
                     ['default', testRepo.path],
                     ['review:workspace', secondaryPath],
                 ]) {
-                    const badge = graph.locator('.workspace-wrapper .bookmark-pill').filter({ hasText: `${name}@` });
+                    const badge = graph.locator(`.workspace-wrapper[data-ref-name="${name}"] .bookmark-pill`);
                     await expect(badge).toBeVisible();
                     await badge.hover();
                     await expect

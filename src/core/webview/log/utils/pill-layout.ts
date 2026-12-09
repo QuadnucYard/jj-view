@@ -34,15 +34,21 @@ export const PILL_LEVEL_VALUE: Readonly<Record<PillLevel, number>> = {
     icon: 30,
 };
 
-export const PILL_MIN_SUBJECT = 112;
-export const PILL_SUBJECT_SHARE = 0.42;
-export const PILL_MAX_SUBJECT = 300;
-/** The subject never reserves more than half of the shared width. */
-export const PILL_MAX_SUBJECT_SHARE = 0.5;
-export const PILL_MIN_BADGE = 96;
-export const PILL_BADGE_SHARE = 0.5;
+/**
+ * Shared width the chip group may claim before it compresses. Below this
+ * threshold the group only shrinks when the subject would lose its own
+ * readable share; the threshold is soft, so a short subject lets chips grow.
+ */
+export const PILL_COMPRESS_THRESHOLD = 0.6;
+/** The threshold must never drop below this, however narrow the view is. */
+export const PILL_COMPRESS_FLOOR = 0.5;
+export const PILL_MIN_BADGE = 120;
+/** Single-chip cap relative to the group budget. */
+export const PILL_BADGE_SCALE = 0.8;
 export const PILL_MAX_BADGE = 420;
 export const PILL_CHIP_GAP = 4;
+/** Gap between the chip group and the subject. */
+export const PILL_SUBJECT_GAP = 6;
 /** Reserve for the `+N` chip; only counted when something is collapsed. */
 export const PILL_OVERFLOW_WIDTH = 42;
 /** Fewer visible characters than this and a name stops identifying anything. */
@@ -64,20 +70,44 @@ export function clamp(min: number, value: number, max: number): number {
 }
 
 /**
- * `S = min(Ws, clamp(112, 0.42W, 300), W)` and `C = min(B, clamp(96, 0.5W, 420))`.
- * A short subject keeps only its own width, so it never holds space back.
+ * `B = W - min(S, (1 - r)W)` (equivalently `B = max(rW, W - S)`), so chips
+ * claim at most the compression threshold, but a subject shorter than
+ * `(1 - r)W` lets them use everything that is left. `C = min(B, clamp(120, 0.8B, 420))`.
  */
 export function computePillBudget(sharedWidth: number, subjectWidth: number): PillBudget {
     const width = Math.max(0, sharedWidth);
-    const subject = Math.min(
-        Math.max(0, subjectWidth),
-        clamp(PILL_MIN_SUBJECT, width * PILL_SUBJECT_SHARE, PILL_MAX_SUBJECT),
-        width * PILL_MAX_SUBJECT_SHARE,
-        width,
-    );
-    const badgeBudget = Math.max(0, width - subject);
-    const maxBadgeWidth = Math.min(badgeBudget, clamp(PILL_MIN_BADGE, width * PILL_BADGE_SHARE, PILL_MAX_BADGE));
-    return { subjectWidth: subject, badgeBudget, maxBadgeWidth };
+    const subject = Math.min(Math.max(0, subjectWidth), (1 - PILL_COMPRESS_THRESHOLD) * width, width);
+    const badgeBudget = Math.max(0, width - subject - PILL_SUBJECT_GAP);
+    return { subjectWidth: subject, badgeBudget, maxBadgeWidth: pillWidthCap(badgeBudget) };
+}
+
+/** Largest width one chip may take for a given group budget. */
+export function pillWidthCap(badgeBudget: number): number {
+    const budget = Math.max(0, badgeBudget);
+    return Math.min(budget, clamp(PILL_MIN_BADGE, budget * PILL_BADGE_SCALE, PILL_MAX_BADGE));
+}
+
+export type ActionsMode = 'full' | 'compact' | 'none';
+
+export const ACTIONS_FULL_MIN = 320;
+export const ACTIONS_COMPACT_MIN = 180;
+/** Gap the actions safety area keeps from the chips and subject. */
+export const ACTIONS_CONTENT_GAP = 4;
+
+/**
+ * Which actions the view shows at a given content width. The width is the
+ * content area after graph, change ID and metadata columns, before the
+ * actions area itself. The decision is made once per view so every row shows
+ * the same actions.
+ */
+export function actionsModeFor(contentWidth: number): ActionsMode {
+    if (contentWidth >= ACTIONS_FULL_MIN) {
+        return 'full';
+    }
+    if (contentWidth >= ACTIONS_COMPACT_MIN) {
+        return 'compact';
+    }
+    return 'none';
 }
 
 /** Importance of a chip when space runs out; lower rank is more important. */
