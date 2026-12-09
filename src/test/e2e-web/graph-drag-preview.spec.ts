@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 import * as path from 'node:path';
-import { ARTIFACT_DIR, expect, recordGifFlow, test, waitForScmReady } from './standalone-fixture';
+import { ARTIFACT_DIR, expect, recordGifFlow, test, waitForScmReady, widenLogPane } from './standalone-fixture';
 
 test('keeps the graph drop target visible while dragging a commit', async ({ page, server, testRepo }) => {
     testRepo.writeFile('source.txt', 'source');
@@ -19,6 +19,7 @@ test('keeps the graph drop target visible while dragging a commit', async ({ pag
     });
     await page.goto(server.serverUrl);
     await waitForScmReady(page);
+    await widenLogPane(page);
 
     const source = page.getByRole('option', { name: /drag source/ }).getByText('drag source', { exact: true });
     const target = page.locator('.commit-row').filter({ hasText: 'drag target' });
@@ -93,6 +94,7 @@ test('keeps bookmark and tag previews under the pointer', async ({ page, server,
 
     await page.goto(server.serverUrl);
     await waitForScmReady(page);
+    await widenLogPane(page);
 
     const source = page.getByRole('option', { name: /ref source/ });
     const target = page.getByRole('option', { name: /ref destination/ });

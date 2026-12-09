@@ -4,7 +4,7 @@
  */
 import * as path from 'node:path';
 import { ScopedTestRepo } from '../test-repo';
-import { ARTIFACT_DIR, expect, recordGifFlow, test, waitForScmReady } from './standalone-fixture';
+import { ARTIFACT_DIR, expect, recordGifFlow, test, waitForScmReady, widenLogPane } from './standalone-fixture';
 
 test('pushes graph badges to chosen remotes and adds another destination', async ({ page, server, testRepo }) => {
     using origin = new ScopedTestRepo();
@@ -20,6 +20,7 @@ test('pushes graph badges to chosen remotes and adds another destination', async
     testRepo.addRemote('upstream', upstream.path);
     await page.goto(server.serverUrl);
     await waitForScmReady(page);
+    await widenLogPane(page);
     const bookmark = page.locator('.commit-row .bookmark-wrapper').filter({ hasText: /^\s*feature\s*$/ });
     const tag = page.locator('.commit-row .tag-wrapper').filter({ hasText: /^\s*release\s*$/ });
     await expect(bookmark).toBeVisible();

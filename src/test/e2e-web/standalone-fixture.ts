@@ -313,6 +313,25 @@ export async function waitForScmReady(page: Page): Promise<void> {
     });
 }
 
+/**
+ * Drags the SCM/editor split wide so the graph row can hold its reference
+ * chips. The narrow default pane folds low-priority chips into `+N`.
+ */
+export async function widenLogPane(page: Page): Promise<void> {
+    const separator = page
+        .getByRole('separator', { name: 'Resize panels' })
+        .and(page.locator('[aria-orientation="horizontal"]'));
+    const box = await separator.boundingBox();
+    if (!box) {
+        return;
+    }
+    const y = box.y + box.height / 2;
+    await page.mouse.move(box.x + box.width / 2, y);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width / 2 + 400, y, { steps: 8 });
+    await page.mouse.up();
+}
+
 export const isMac = process.platform === 'darwin';
 
 /** Helper to trigger Save across platforms (Meta+s on Mac, Control+s otherwise) */

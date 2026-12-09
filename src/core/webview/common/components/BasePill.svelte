@@ -131,30 +131,17 @@ let { children, title, className = '', style = '', copyName, age, fadeWithAge = 
     }
 
     /*
-     * The name splits between a shrinkable head and a fixed tail, so a long
-     * reference shortens in the middle (`feature/…parser`) and keeps the
-     * segment that identifies it.
+     * The name arrives already shortened by the layout planner (`feature/…parser`),
+     * so it is one text run: no flex boxes, no slack between name halves. The
+     * ellipsis here is only a fallback when metrics drift from the estimate.
      */
     .bookmark-pill :global(.pill-label) {
-        display: inline-flex;
+        display: inline-block;
         min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
         line-height: normal;
-    }
-
-    .bookmark-pill :global(.pill-head) {
-        flex: 0 1 auto;
-        min-width: 8ch;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-    }
-
-    .bookmark-pill :global(.pill-tail) {
-        flex: 1 1 auto;
-        min-width: 2ch;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
     }
 
     /* The remote qualifier is a secondary channel, smaller than the name. */

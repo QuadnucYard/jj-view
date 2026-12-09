@@ -16,9 +16,11 @@ interface Props {
     unsyncedRemotes?: readonly string[];
     age?: PillAge;
     trunk?: TrunkPill;
+    /** Planned shortening; the full name stays in the tooltip and context id. */
+    plannedLabel?: { text: string; remote?: string };
 }
 
-let { bookmark, style = '', syncedRemotes = [], unsyncedRemotes, age, trunk }: Props = $props();
+let { bookmark, style = '', syncedRemotes = [], unsyncedRemotes, age, trunk, plannedLabel }: Props = $props();
 
 const isRemote = $derived(!!bookmark.remote);
 const isShared = $derived(!isRemote && syncedRemotes.length > 0);
@@ -54,11 +56,10 @@ const pillClass = $derived([isRemote ? 'remote' : '', isShared || isUnsynced ? '
 const remoteSeparator = $derived(label.indexOf('@'));
 const namePart = $derived(remoteSeparator === -1 ? label : label.slice(0, remoteSeparator));
 const remotePart = $derived(remoteSeparator === -1 ? '' : label.slice(remoteSeparator));
-// Long names shorten in the middle: keep the last path segment readable.
-// Only names with a path separator need the head/tail split.
-const nameTailStart = $derived(namePart.lastIndexOf('/'));
-const nameHead = $derived(nameTailStart === -1 ? namePart : namePart.slice(0, nameTailStart + 1));
-const nameTail = $derived(nameTailStart === -1 ? '' : namePart.slice(nameTailStart + 1));
+// The layout planner decides where a name shortens; without a plan (details
+// pane, drag preview) the name renders whole and CSS clips the tail.
+const plannedText = $derived(plannedLabel?.text ?? namePart);
+const plannedRemote = $derived(plannedLabel ? (plannedLabel.remote ?? '') : remotePart);
 const bookmarkTitle = $derived.by(() => {
     if (isRemote) {
         return [
@@ -94,6 +95,7 @@ let vscodeContext = $derived(
 
 <span
     data-vscode-context={vscodeContext}
+    data-ref-name={displayName}
     class="bookmark-wrapper"
     class:remote={isRemote}
     class:trunk={Boolean(trunk)}
@@ -114,9 +116,9 @@ let vscodeContext = $derived(
         {:else}
             <span role="img" aria-label={syncStatus ?? 'Local only'} class="codicon codicon-bookmark"></span>
         {/if}
-        <span class="pill-label"
-            >{#if nameTail}<span class="pill-head">{nameHead}</span><span class="pill-tail">{nameTail}</span>{:else}{namePart}{/if}{#if remotePart}<span class="pill-remote">{remotePart}</span>{/if}</span
-        >
+        <span class="pill-label">
+            {plannedText}{#if plannedRemote}<span class="pill-remote">{plannedRemote}</span>{/if}
+        </span>
         {#if bookmark.conflict}
             <span
                 role="img"

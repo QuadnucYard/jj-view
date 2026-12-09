@@ -16,9 +16,11 @@ interface Props {
     unsyncedRemotes?: readonly string[];
     age?: PillAge;
     trunk?: TrunkPill;
+    plannedLabel?: { text: string; remote?: string };
+    style?: string;
 }
 
-let { bookmark, dragManager, syncedRemotes, unsyncedRemotes, age, trunk }: Props = $props();
+let { bookmark, dragManager, syncedRemotes, unsyncedRemotes, age, trunk, plannedLabel, style }: Props = $props();
 
 const isDragging = $derived(
     !bookmark.remote &&
@@ -34,7 +36,7 @@ const isDragging = $derived(
     use:dragManager.draggable={() =>
         bookmark.remote ? null : { type: 'bookmark', name: bookmark.name, syncedRemotes, unsyncedRemotes, trunk }}
 >
-    <BookmarkPill {bookmark} {syncedRemotes} {unsyncedRemotes} {age} {trunk} />
+    <BookmarkPill {bookmark} {syncedRemotes} {unsyncedRemotes} {age} {trunk} {plannedLabel} {style} />
 </span>
 
 <style>

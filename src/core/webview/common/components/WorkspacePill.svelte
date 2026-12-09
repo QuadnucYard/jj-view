@@ -17,9 +17,20 @@ interface Props {
     current?: boolean;
     style?: string;
     age?: PillAge;
+    /** Planned shortening; the full name stays in the tooltip. */
+    plannedLabel?: { text: string };
 }
 
-let { workspace, path, stale = false, missing = false, current = false, style = '', age }: Props = $props();
+let {
+    workspace,
+    path,
+    stale = false,
+    missing = false,
+    current = false,
+    style = '',
+    age,
+    plannedLabel,
+}: Props = $props();
 
 /* Workspace identity is amber; staleness is a state on top of it, never a hue. */
 const accent = $derived('var(--vscode-charts-yellow, var(--vscode-foreground))');
@@ -57,7 +68,7 @@ let vscodeContext = $derived(
     >
         <span aria-hidden="true" class="codicon codicon-device-desktop"></span>
         <span class="pill-label">
-            <span class="isolate-dir">{workspace}@</span>
+            <span class="isolate-dir">{plannedLabel?.text ?? `${workspace}@`}</span>
         </span>
         {#if stale}
             <span role="img" aria-label={t('Stale workspace')} class="pill-status codicon codicon-clock warning"></span>

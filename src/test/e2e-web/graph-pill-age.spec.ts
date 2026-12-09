@@ -4,7 +4,7 @@
  */
 
 import * as path from 'node:path';
-import { ARTIFACT_DIR, expect, recordGifFlow, test, waitForScmReady } from './standalone-fixture';
+import { ARTIFACT_DIR, expect, recordGifFlow, test, waitForScmReady, widenLogPane } from './standalone-fixture';
 
 test('shows target commit freshness on graph pills in light and dark themes', async ({ page, server, testRepo }) => {
     const timestampKey = 'debug.commit-timestamp';
@@ -35,6 +35,7 @@ test('shows target commit freshness on graph pills in light and dark themes', as
     await page.clock.install({ time: new Date('2024-06-30T12:00:00Z') });
     await page.goto(server.serverUrl);
     await waitForScmReady(page);
+    await widenLogPane(page);
 
     const log = page.getByTestId('log-content');
     const bookmarkPill = (name: string) =>

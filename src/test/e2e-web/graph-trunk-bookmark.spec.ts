@@ -5,7 +5,15 @@
 import { writeFileSync } from 'node:fs';
 import * as path from 'node:path';
 import { ScopedTestRepo } from '../test-repo';
-import { ARTIFACT_DIR, expect, recordGifFlow, StandaloneServer, test, waitForScmReady } from './standalone-fixture';
+import {
+    ARTIFACT_DIR,
+    expect,
+    recordGifFlow,
+    StandaloneServer,
+    test,
+    waitForScmReady,
+    widenLogPane,
+} from './standalone-fixture';
 
 const configFile = '.jj/graph-trunk-bookmark.toml';
 const graphConfig = 'user.name = "Test User"\nuser.email = "test@example.com"\nrevsets.log = "all()"\n';
@@ -49,6 +57,7 @@ trunkTest('marks the graph trunk bookmark and includes its remote', async ({ pag
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
     await page.goto(server.serverUrl);
     await waitForScmReady(page);
+    await widenLogPane(page);
 
     const log = page.getByTestId('log-content');
     const trunk = log.locator('.bookmark-wrapper').filter({ has: page.getByRole('img', { name: 'Trunk bookmark' }) });

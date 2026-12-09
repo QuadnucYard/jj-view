@@ -6,7 +6,15 @@
 import { writeFileSync } from 'node:fs';
 import * as path from 'node:path';
 import { ScopedTestRepo } from '../test-repo';
-import { ARTIFACT_DIR, expect, recordGifFlow, StandaloneServer, test, waitForScmReady } from './standalone-fixture';
+import {
+    ARTIFACT_DIR,
+    expect,
+    recordGifFlow,
+    StandaloneServer,
+    test,
+    waitForScmReady,
+    widenLogPane,
+} from './standalone-fixture';
 
 function writeGraphConfig(configPath: string, revset: string) {
     writeFileSync(
@@ -63,6 +71,7 @@ graphTest('distinguishes graph bookmark sync states and tags', async ({ page, se
     });
     await page.goto(server.serverUrl);
     await waitForScmReady(page);
+    await widenLogPane(page);
     await page
         .getByRole('separator', { name: 'Resize panels' })
         .and(page.locator('[aria-orientation="horizontal"]'))
@@ -80,17 +89,14 @@ graphTest('distinguishes graph bookmark sync states and tags', async ({ page, se
     };
     await expect(graph.locator('.commit-row').first()).toBeVisible();
     await revealHiddenRefs();
-    const pill = (name: string) =>
-        graph.locator('.bookmark-wrapper .bookmark-pill').filter({ has: page.getByText(name, { exact: true }) });
+    const pill = (name: string) => graph.locator(`.bookmark-wrapper[data-ref-name="${name}"] .bookmark-pill`);
     const local = pill('local-only');
     const remoteOnly = pill('remote-only@origin');
     const synced = pill('published');
     const draft = pill('draft');
     const origin = pill('draft@origin');
     const mirror = pill('draft@mirror');
-    const tag = graph
-        .locator('.tag-wrapper .bookmark-pill')
-        .filter({ has: page.getByText('release', { exact: true }) });
+    const tag = graph.locator('.tag-wrapper[data-ref-name="release"] .bookmark-pill');
     const unsynced = 'Local and remote bookmarks unsynced';
     const syncedIcon = synced.getByRole('img', { name: 'Local and remote bookmarks synced' });
     const setRevset = async (revset: string) => {

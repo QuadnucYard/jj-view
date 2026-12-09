@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 import * as path from 'node:path';
-import { ARTIFACT_DIR, expect, recordGifFlow, test, waitForScmReady } from './standalone-fixture';
+import { ARTIFACT_DIR, expect, recordGifFlow, test, waitForScmReady, widenLogPane } from './standalone-fixture';
 
 test('copies graph badge names and workspace paths from context menus', async ({ page, server, testRepo, context }) => {
     testRepo.writeFile('file.txt', 'content');
@@ -14,6 +14,7 @@ test('copies graph badge names and workspace paths from context menus', async ({
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
     await page.goto(server.serverUrl);
     await waitForScmReady(page);
+    await widenLogPane(page);
 
     await recordGifFlow(
         page,

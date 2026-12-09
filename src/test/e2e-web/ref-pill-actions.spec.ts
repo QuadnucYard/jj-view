@@ -6,7 +6,15 @@ import { writeFileSync } from 'node:fs';
 import * as path from 'node:path';
 import { JjService, NO_OP_LOGGER } from '../../core/jj-service';
 import { ScopedTestRepo } from '../test-repo';
-import { ARTIFACT_DIR, expect, recordGifFlow, StandaloneServer, test, waitForScmReady } from './standalone-fixture';
+import {
+    ARTIFACT_DIR,
+    expect,
+    recordGifFlow,
+    StandaloneServer,
+    test,
+    waitForScmReady,
+    widenLogPane,
+} from './standalone-fixture';
 
 const allRevisionsTest = test.extend({
     server: async ({ testRepo }, use) => {
@@ -59,6 +67,7 @@ for (const kind of ['bookmark', 'tag'] as const) {
         });
         await page.goto(server.serverUrl);
         await waitForScmReady(page);
+        await widenLogPane(page);
         if (kind === 'tag') {
             await page.evaluate(async () => {
                 await window.__JJ_VIEW_ENV__?.config.update?.('appearance.theme', 'pierre-light');

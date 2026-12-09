@@ -14,6 +14,13 @@ import type { DragManager } from '../drag-manager.svelte';
 import { type BookmarkCounterparts, getGraphBookmarkBadges } from '../utils/bookmark-badges';
 import { formatCommitTooltip } from '../utils/commit-tooltip';
 import { computeCommitActions } from '../utils/commit-utils';
+import {
+    computePillBudget,
+    type MeasureText,
+    type PillItemSpec,
+    type PillPlanEntry,
+    planPills,
+} from '../utils/pill-layout';
 import DraggableBookmark from './DraggableBookmark.svelte';
 import DraggableTag from './DraggableTag.svelte';
 
@@ -334,78 +341,126 @@ const pillItems = $derived.by<PillItem[]>(() => {
 });
 
 /*
- * Chip widths are estimated from their text so allocation never depends on a
- * second layout pass. The estimate only needs to be good enough to pick a
- * count; final widths come from the browser.
+ * Text widths are measured once per render from the real font, then the
+ * planner decides each chip's level and width. Nothing here touches layout:
+ * the browser still owns the final pixels.
  */
 let measureContext: CanvasRenderingContext2D | null = null;
-function estimateTextWidth(text: string, fontSize: number): number {
+/** Fonts are read from the rendered chips so measurement matches the theme. */
+let labelFont = $state<string | undefined>();
+let remoteFont = $state<string | undefined>();
+let subjectFont = $state<string | undefined>();
+
+const measureText: MeasureText = (text, fontPx, weight) => {
     if (typeof document === 'undefined') {
-        return text.length * fontSize * 0.55;
+        return text.length * fontPx * 0.55;
     }
     measureContext ??= document.createElement('canvas').getContext('2d');
     if (!measureContext) {
-        return text.length * fontSize * 0.55;
+        return text.length * fontPx * 0.55;
     }
-    measureContext.font = `${fontSize}px -apple-system, "Segoe UI", sans-serif`;
+    const font = fontPx >= 11 ? labelFont : remoteFont;
+    measureContext.font = font ?? `${weight} ${fontPx}px -apple-system, "Segoe UI", sans-serif`;
     return measureContext.measureText(text).width;
+};
+
+function fontSpec(style: CSSStyleDeclaration, fallbackWeight: number, fallbackSize: number): string {
+    const size = Number.parseFloat(style.fontSize) || fallbackSize;
+    const weight = Number.parseFloat(style.fontWeight) || fallbackWeight;
+    return `${weight} ${size}px ${style.fontFamily || 'sans-serif'}`;
 }
 
-function estimatePillWidth(item: PillItem): number {
-    const remote = item.type === 'workspace' ? 0 : item.badge.ref.remote ? 1 : 0;
-    const name = item.type === 'workspace' ? `${item.name}@` : item.badge.ref.name;
-    // padding + kind glyph + gaps
-    let width = 10 + 13 + 8 + estimateTextWidth(name, 11.5);
-    if (remote) {
-        width += estimateTextWidth(`@${item.badge.ref.remote ?? ''}`, 10);
+$effect(() => {
+    if (labelFont || typeof document === 'undefined') {
+        return;
     }
-    if (
-        item.type !== 'workspace' &&
-        (item.badge.ref.conflict || ('unsyncedRemotes' in item.badge && item.badge.unsyncedRemotes?.length))
-    ) {
-        width += 18;
+    const label = document.querySelector('.pills-group .pill-label');
+    if (!label) {
+        return;
     }
-    if (item.type === 'workspace' && (item.stale || item.missing)) {
-        width += 18;
+    const labelStyle = getComputedStyle(label);
+    labelFont = fontSpec(labelStyle, 500, 11.5);
+    const remote = document.querySelector('.pills-group .pill-remote');
+    remoteFont = remote ? fontSpec(getComputedStyle(remote), 500, 10) : `500 10px ${labelStyle.fontFamily}`;
+    const subject = document.querySelector('.commit-row .commit-desc');
+    if (subject) {
+        const subjectStyle = getComputedStyle(subject);
+        subjectFont = fontSpec(subjectStyle, 400, 13);
     }
-    return Math.min(width, 160);
+});
+
+/** The remote qualifier the chip will display, merged the way its pill does. */
+function pillRemote(item: PillItem): string | undefined {
+    if (item.type === 'workspace') {
+        return undefined;
+    }
+    const ref = item.badge.ref;
+    if (ref.remote) {
+        return ref.remote;
+    }
+    // Only a shared trunk bookmark shows its remote next to the name; plain
+    // local bookmarks keep it in the tooltip, exactly as the pill does.
+    if (!item.trunk) {
+        return undefined;
+    }
+    const synced = item.badge.syncedRemotes;
+    if (synced.length === 0) {
+        return item.trunk.remote;
+    }
+    return item.trunk.remote ?? (synced.length === 1 ? synced[0] : `{${[...synced].sort().join(',')}}`);
 }
 
-/** Minimum subject width that keeps the row readable. */
-const SUBJECT_MIN_WIDTH = 56;
-/** Reserve for the `+N` chip when anything has to be collapsed. */
-const OVERFLOW_CHIP_WIDTH = 42;
-const CHIP_GAP = 4;
+function hasPillStatus(item: PillItem): boolean {
+    if (item.type === 'workspace') {
+        return Boolean(item.stale || item.missing);
+    }
+    return Boolean(item.badge.ref.conflict || ('unsyncedRemotes' in item.badge && item.badge.unsyncedRemotes?.length));
+}
+
+const pillSpecs = $derived.by<PillItemSpec[]>(() =>
+    pillItems.map((item) => ({
+        key: item.key,
+        kind: item.type === 'workspace' ? 'workspace' : item.trunk ? 'trunk' : item.type,
+        name: item.type === 'workspace' ? item.name : item.badge.ref.name,
+        remote: pillRemote(item),
+        rank: item.rank,
+        order: item.order,
+        status: hasPillStatus(item),
+        suffix: item.type === 'workspace' ? '@' : undefined,
+    })),
+);
+
+/** Width the subject would take if nothing constrained it. */
+const subjectNaturalWidth = $derived.by(() => {
+    if (!subjectFont || typeof document === 'undefined') {
+        return estimateTextFallback(descriptionFirstLine);
+    }
+    measureContext ??= document.createElement('canvas').getContext('2d');
+    if (!measureContext) {
+        return estimateTextFallback(descriptionFirstLine);
+    }
+    measureContext.font = subjectFont.replace(/^\d+/, isCurrentWorkingCopy ? '700' : '400');
+    return measureContext.measureText(descriptionFirstLine).width;
+});
+
+function estimateTextFallback(text: string): number {
+    return text.length * 13 * 0.55;
+}
 
 let rowWidth = $state(0);
 let overflowOpen = $state(false);
 
-const pillAllocation = $derived.by(() => {
-    const widths = pillItems.map(estimatePillWidth);
-    const total = widths.reduce((sum, width) => sum + width + CHIP_GAP, 0);
-    if (!rowWidth || total <= rowWidth - SUBJECT_MIN_WIDTH - CHIP_GAP) {
-        return { visible: pillItems, hidden: [] as PillItem[] };
-    }
-    let remaining = rowWidth - SUBJECT_MIN_WIDTH - CHIP_GAP - OVERFLOW_CHIP_WIDTH - CHIP_GAP;
-    const keep = new Set<number>();
-    const byRank = pillItems
-        .map((item, index) => ({ item, index }))
-        .sort((a, b) => a.item.rank - b.item.rank || a.item.order - b.item.order);
-    for (const { index } of byRank) {
-        const cost = widths[index] + CHIP_GAP;
-        if (cost <= remaining) {
-            keep.add(index);
-            remaining -= cost;
-        }
-    }
-    return {
-        visible: pillItems.filter((_, index) => keep.has(index)),
-        hidden: pillItems.filter((_, index) => !keep.has(index)),
-    };
-});
-
-const visiblePills = $derived(pillAllocation.visible);
-const hiddenPills = $derived(pillAllocation.hidden);
+const pillBudget = $derived(computePillBudget(rowWidth, subjectNaturalWidth));
+const pillPlan = $derived(planPills(pillSpecs, pillBudget, measureText));
+const pillItemsByKey = $derived(new Map(pillItems.map((item) => [item.key, item])));
+const pillPlanByKey = $derived(new Map(pillPlan.visible.map((entry) => [entry.key, entry])));
+const visiblePills = $derived(
+    pillPlan.visible.flatMap((entry) => {
+        const item = pillItemsByKey.get(entry.key);
+        return item ? [{ item, entry }] : [];
+    }),
+);
+const hiddenPills = $derived(pillItems.filter((item) => !pillPlanByKey.has(item.key)));
 
 // A collapse that empties itself must not leave a panel open.
 $effect(() => {
@@ -415,7 +470,10 @@ $effect(() => {
 });
 </script>
 
-{#snippet renderPill(item: PillItem)}
+{#snippet renderPill(item: PillItem, entry?: PillPlanEntry)}
+    {@const chipStyle = entry
+        ? `--pill-max-width: ${Math.ceil(entry.width) + 2}px`
+        : undefined}
     {#if item.type === 'workspace'}
         <WorkspacePill
             workspace={item.workspace}
@@ -424,6 +482,8 @@ $effect(() => {
             missing={item.missing}
             current={item.current}
             age={pillAge}
+            plannedLabel={entry?.label}
+            style={chipStyle}
         />
     {:else if item.type === 'bookmark'}
         {#if !item.badge.ref.remote && item.badge.ref.name === bookmarkDropName}
@@ -440,6 +500,8 @@ $effect(() => {
                 unsyncedRemotes={item.badge.unsyncedRemotes}
                 trunk={item.trunk}
                 age={pillAge}
+                plannedLabel={entry?.label}
+                style={chipStyle}
                 {dragManager}
             />
         {/if}
@@ -448,6 +510,8 @@ $effect(() => {
             tag={item.badge.ref}
             syncedRemotes={item.badge.syncedRemotes}
             age={pillAge}
+            plannedLabel={entry?.label}
+            style={chipStyle}
             {dragManager}
         />
     {/if}
@@ -584,8 +648,8 @@ $effect(() => {
             <!-- Reference chips sit between the change ID and the subject. -->
             <!-- Display order follows the graph layout lab: workspace, bookmark, tag. -->
             <span class="pills-group">
-                {#each visiblePills as item (item.key)}
-                    {@render renderPill(item)}
+                {#each visiblePills as { item, entry } (item.key)}
+                    {@render renderPill(item, entry)}
                 {/each}
 
                 {#if hiddenPills.length > 0}

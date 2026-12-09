@@ -5,7 +5,15 @@
 import { writeFileSync } from 'node:fs';
 import * as path from 'node:path';
 import { ScopedTestRepo } from '../test-repo';
-import { ARTIFACT_DIR, expect, recordGifFlow, StandaloneServer, test, waitForScmReady } from './standalone-fixture';
+import {
+    ARTIFACT_DIR,
+    expect,
+    recordGifFlow,
+    StandaloneServer,
+    test,
+    waitForScmReady,
+    widenLogPane,
+} from './standalone-fixture';
 
 test('cancels a graph tag drag with Escape, then moves and deletes the tag', async ({ page, server, testRepo }) => {
     testRepo.writeFile('release.txt', 'release content');
@@ -17,6 +25,7 @@ test('cancels a graph tag drag with Escape, then moves and deletes the tag', asy
     const targetId = testRepo.getChangeId('@');
     await page.goto(server.serverUrl);
     await waitForScmReady(page);
+    await widenLogPane(page);
     const source = page.locator(`.commit-row[data-change-id="${sourceId}"]`);
     const target = page.locator(`.commit-row[data-change-id="${targetId}"]`);
     const sourceTag = source.locator('.draggable-tag');
@@ -91,6 +100,7 @@ test('distinguishes remote graph tags and keeps remote tag actions read-only', a
     testRepo.config('revsets.log', 'all()');
     await page.goto(server.serverUrl);
     await waitForScmReady(page);
+    await widenLogPane(page);
     const remoteTag = page.locator('.commit-row .tag-wrapper').filter({ hasText: 'release@origin' });
     const localTag = page.locator('.draggable-tag').filter({ hasText: 'release' });
     await expect(remoteTag).toBeVisible();
@@ -168,6 +178,7 @@ allRevisionsTest(
         });
         await page.goto(server.serverUrl);
         await waitForScmReady(page);
+        await widenLogPane(page);
         await page
             .getByRole('separator', { name: 'Resize panels' })
             .and(page.locator('[aria-orientation="horizontal"]'))
@@ -176,18 +187,12 @@ allRevisionsTest(
         const destination = page.locator(`.commit-row[data-change-id="${destinationId}"]`);
         const logPane = page.getByTestId('log-pane');
         const releaseBookmark = 'bookmarks(exact:"release")';
-        const sharedBookmark = shared
-            .locator('.bookmark-wrapper')
-            .filter({ has: page.getByText(/^release(?:@origin)?$/) });
-        const remoteOnly = shared
-            .locator('.bookmark-wrapper')
-            .filter({ has: page.getByText('remote-work@origin', { exact: true }) });
-        const draft = destination
-            .locator('.bookmark-wrapper')
-            .filter({ has: page.getByText('draft', { exact: true }) });
-        const releaseAtDestination = destination
-            .locator('.bookmark-wrapper')
-            .filter({ has: page.getByText('release', { exact: true }) });
+        const sharedBookmark = shared.locator(
+            '.bookmark-wrapper[data-ref-name="release"], .bookmark-wrapper[data-ref-name="release@origin"]',
+        );
+        const remoteOnly = shared.locator('.bookmark-wrapper[data-ref-name="remote-work@origin"]');
+        const draft = destination.locator('.bookmark-wrapper[data-ref-name="draft"]');
+        const releaseAtDestination = destination.locator('.bookmark-wrapper[data-ref-name="release"]');
         await expect(sharedBookmark).toHaveCount(1);
         await expect(sharedBookmark).toHaveText('release');
         await expect(sharedBookmark.getByRole('img', { name: /synced/ })).toBeVisible();
@@ -325,6 +330,7 @@ test('creates a tag from the graph revision context menu', async ({ page, server
     testRepo.describe('another revision');
     await page.goto(server.serverUrl);
     await waitForScmReady(page);
+    await widenLogPane(page);
     const target = page.locator(`.commit-row[data-change-id="${revision}"]`);
     await recordGifFlow(
         page,
