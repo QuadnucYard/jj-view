@@ -163,7 +163,7 @@ function run(action: CommitAction, event: MouseEvent): void {
      */
     .commit-row-actions {
         position: absolute;
-        left: 0;
+        right: 0;
         top: 50%;
         transform: translateY(-50%);
         display: flex;
@@ -198,13 +198,13 @@ function run(action: CommitAction, event: MouseEvent): void {
     }
 
     /* Fade the surface toward the subject instead of cutting it off. */
-    .commit-row-actions.shown::after {
+    .commit-row-actions.shown::before {
         content: '';
         position: absolute;
-        inset: 0 -12px 0 auto;
+        inset: 0 auto 0 -12px;
         width: 12px;
         background: linear-gradient(
-            to right,
+            to left,
             color-mix(in srgb, var(--vscode-sideBar-background) 68%, transparent),
             transparent
         );
