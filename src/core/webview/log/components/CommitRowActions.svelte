@@ -28,12 +28,50 @@ let { shown, changeId, actions, availableWidth, onAction }: Props = $props();
 
 let root: HTMLElement | undefined;
 let menuOpen = $state(false);
+let pointer = $state<{ x: number; y: number } | null>(null);
+/*
+ * Actions never appear underneath a pointer that is already sitting where
+ * they would show up: the first reveal is skipped until the cursor leaves
+ * that area. This keeps a hover aimed at the subject from arming a button
+ * the user never moved onto.
+ */
+let suppressed = $state(false);
+let requested = false;
+
+function pointerInside(): boolean {
+    const rect = root?.getBoundingClientRect();
+    const position = pointer;
+    if (!rect || !position) {
+        return false;
+    }
+    return position.x >= rect.left && position.x <= rect.right && position.y >= rect.top && position.y <= rect.bottom;
+}
+
+$effect(() => {
+    const track = (event: PointerEvent) => {
+        pointer = { x: event.clientX, y: event.clientY };
+        if (suppressed && !pointerInside()) {
+            suppressed = false;
+        }
+    };
+    window.addEventListener('pointermove', track);
+    return () => window.removeEventListener('pointermove', track);
+});
 
 $effect(() => {
     if (!shown) {
         menuOpen = false;
+        suppressed = false;
+        requested = false;
+        return;
+    }
+    if (!requested) {
+        requested = true;
+        suppressed = pointerInside();
     }
 });
+
+const visible = $derived(shown && !suppressed);
 
 // The overflow entry point lists the actions it absorbed, not the commit menu.
 $effect(() => {
@@ -94,9 +132,9 @@ function run(action: CommitAction, event: MouseEvent): void {
     <div
         bind:this={root}
         class="commit-row-actions"
-        class:shown
-        aria-hidden={!shown}
-        inert={!shown}
+        class:shown={visible}
+        aria-hidden={!visible}
+        inert={!visible}
         data-vscode-context={JSON.stringify({
             webviewSection: 'commitActions',
             'jj.newChildVisible': actions.newChild,
@@ -107,6 +145,7 @@ function run(action: CommitAction, event: MouseEvent): void {
             preventDefaultContextMenuItems: true,
         })}
         onclick={(e) => e.stopPropagation()}
+        onfocusin={() => (suppressed = false)}
     >
         {#each shownButtons as button (button.id)}
             <IconButton

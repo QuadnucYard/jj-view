@@ -114,6 +114,43 @@ test('keeps actions hidden after a plain click until hovered', async ({ page, se
     await expect(row).toHaveAttribute('aria-selected', 'true');
 });
 
+test('never shows actions under a pointer that is already there', async ({ page, server, testRepo }) => {
+    testRepo.writeFile('a.txt', 'a\n');
+    testRepo.describe('guard against accidental actions');
+    const changeId = testRepo.getChangeId('@');
+    testRepo.new();
+    await page.goto(server.serverUrl);
+    await waitForScmReady(page);
+
+    const row = page.locator(`.commit-row[data-change-id="${changeId}"]`);
+    await expect(row).toBeVisible();
+    const describeButton = row.getByRole('button', { name: 'Describe', exact: true });
+
+    // Learn where the actions would show up, then hide them again.
+    await row.hover();
+    await expect(describeButton).toBeVisible();
+    const target = await describeButton.boundingBox();
+    if (!target) {
+        throw new Error('Missing action button bounds');
+    }
+    await page.mouse.move(4, 4);
+    await expect(describeButton).toBeHidden();
+
+    // The pointer arrives first and stays still: the actions stay hidden.
+    const x = target.x + target.width / 2;
+    const y = target.y + target.height / 2;
+    await page.mouse.move(x, y);
+    await page.waitForTimeout(400);
+    await expect(describeButton).toBeHidden();
+
+    // Moving off the area lets them appear; moving back onto them works.
+    await row.hover({ position: { x: 60, y: 10 } });
+    await expect(describeButton).toBeVisible();
+    await page.mouse.move(x, y);
+    await describeButton.click();
+    await expect(page.getByTestId('quick-input-text-input')).toHaveValue('guard against accidental actions');
+});
+
 test('compact actions list the row actions without moving the layout', async ({ page, server, testRepo }) => {
     testRepo.writeFile('a.txt', 'a\n');
     testRepo.describe('compact actions');
