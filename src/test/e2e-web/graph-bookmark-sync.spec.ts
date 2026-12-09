@@ -67,8 +67,19 @@ graphTest('distinguishes graph bookmark sync states and tags', async ({ page, se
         .getByRole('separator', { name: 'Resize panels' })
         .and(page.locator('[aria-orientation="horizontal"]'))
         .press('End');
-
+    // The narrow pane folds low-priority chips into "+N"; open them from the
+    // bottom row up so no panel covers a button that is still to be clicked.
     const graph = page.getByTestId('log-content');
+    const revealHiddenRefs = async () => {
+        const buttons = await graph.getByTestId('pill-overflow').all();
+        for (const button of buttons.reverse()) {
+            if ((await button.getAttribute('aria-expanded')) === 'false') {
+                await button.click({ force: true });
+            }
+        }
+    };
+    await expect(graph.locator('.commit-row').first()).toBeVisible();
+    await revealHiddenRefs();
     const pill = (name: string) =>
         graph.locator('.bookmark-wrapper .bookmark-pill').filter({ has: page.getByText(name, { exact: true }) });
     const local = pill('local-only');
@@ -130,6 +141,7 @@ graphTest('distinguishes graph bookmark sync states and tags', async ({ page, se
             }
 
             await setRevset('all() ~ (draft@origin | draft@mirror)');
+            await revealHiddenRefs();
             await expect(origin).toHaveCount(0);
             await expect(mirror).toHaveCount(0);
             await expect(draft).toHaveAttribute(
@@ -139,6 +151,7 @@ graphTest('distinguishes graph bookmark sync states and tags', async ({ page, se
             await capture();
 
             await setRevset('all() ~ draft');
+            await revealHiddenRefs();
             await expect(draft).toHaveCount(0);
             await expect(origin.getByRole('img', { name: unsynced })).toBeVisible();
             await expect(mirror.getByRole('img', { name: unsynced })).toBeVisible();
@@ -147,6 +160,7 @@ graphTest('distinguishes graph bookmark sync states and tags', async ({ page, se
                 await window.__JJ_VIEW_REPO_MANAGER__?.graphRepository?.jj.moveBookmark('draft', target);
             }, remoteTarget);
             await setRevset('all()');
+            await revealHiddenRefs();
             await expect(origin).toHaveCount(0);
             await expect(draft).toHaveAttribute(
                 'title',

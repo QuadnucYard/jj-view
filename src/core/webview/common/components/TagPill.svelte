@@ -25,6 +25,10 @@ const title = $derived(
 const remoteSeparator = $derived(displayName.indexOf('@'));
 const namePart = $derived(remoteSeparator === -1 ? displayName : displayName.slice(0, remoteSeparator));
 const remotePart = $derived(remoteSeparator === -1 ? '' : displayName.slice(remoteSeparator));
+// Only names with a path separator need the head/tail split.
+const nameTailStart = $derived(namePart.lastIndexOf('/'));
+const nameHead = $derived(nameTailStart === -1 ? namePart : namePart.slice(0, nameTailStart + 1));
+const nameTail = $derived(nameTailStart === -1 ? '' : namePart.slice(nameTailStart + 1));
 /* Tag identity is green; existence, not age, changes its chrome. */
 const accent = $derived('var(--vscode-charts-green, var(--vscode-foreground))');
 </script>
@@ -47,7 +51,7 @@ const accent = $derived('var(--vscode-charts-green, var(--vscode-foreground))');
     >
         <span aria-hidden="true" class="codicon codicon-tag"></span>
         <span class="pill-label"
-            >{namePart}{#if remotePart}<span class="pill-remote">{remotePart}</span>{/if}</span
+            >{#if nameTail}<span class="pill-head">{nameHead}</span><span class="pill-tail">{nameTail}</span>{:else}{namePart}{/if}{#if remotePart}<span class="pill-remote">{remotePart}</span>{/if}</span
         >
     </BasePill>
 </span>

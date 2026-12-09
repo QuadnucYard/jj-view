@@ -69,7 +69,7 @@ let { children, title, className = '', style = '', copyName, age, fadeWithAge = 
         justify-content: flex-start;
         gap: 4px;
         height: var(--pill-height, 22px);
-        max-width: var(--pill-max-width, 150px);
+        max-width: var(--pill-max-width, 160px);
         min-width: 22px;
         padding: 0 5px;
         /* Only local+remote, remote-only and the current workspace show an outline. */
@@ -101,7 +101,7 @@ let { children, title, className = '', style = '', copyName, age, fadeWithAge = 
 
     /* The current workspace is the one chip whose identity is reinforced. */
     .bookmark-pill.current {
-        font-weight: 650;
+        font-weight: 600;
         box-shadow: inset 0 0 0 0.5px var(--pill-foreground-tone);
     }
 
@@ -130,13 +130,31 @@ let { children, title, className = '', style = '', copyName, age, fadeWithAge = 
         flex-shrink: 0;
     }
 
+    /*
+     * The name splits between a shrinkable head and a fixed tail, so a long
+     * reference shortens in the middle (`feature/…parser`) and keeps the
+     * segment that identifies it.
+     */
     .bookmark-pill :global(.pill-label) {
-        display: inline-block;
+        display: inline-flex;
         min-width: 0;
+        line-height: normal;
+    }
+
+    .bookmark-pill :global(.pill-head) {
+        flex: 0 1 auto;
+        min-width: 8ch;
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
-        line-height: normal;
+    }
+
+    .bookmark-pill :global(.pill-tail) {
+        flex: 1 1 auto;
+        min-width: 2ch;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
     }
 
     /* The remote qualifier is a secondary channel, smaller than the name. */

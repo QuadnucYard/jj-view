@@ -238,7 +238,220 @@ const bookmarkBadges = $derived(
 const trunkBadge = $derived(trunkBookmarks ? getTrunkBadge(commitBookmarkBadges, trunkBookmarks) : undefined);
 // The trunk() revision is marked independently of any trunk bookmark it carries.
 const isTrunkRevision = $derived(trunkBookmarks !== undefined);
+
+type BookmarkBadge = (typeof bookmarkBadges)[number];
+type TagBadge = (typeof tagBadges)[number];
+
+/*
+ * Reference chips are one ordered list, so display order and the space
+ * allocation can be reasoned about independently:
+ *   display order  workspace -> trunk -> bookmark -> tag
+ *   rank           who survives when the row cannot hold every chip
+ */
+interface WorkspaceItem {
+    type: 'workspace';
+    key: string;
+    rank: number;
+    order: number;
+    name: string;
+    workspace: string;
+    path?: string;
+    stale?: boolean;
+    missing?: boolean;
+    current: boolean;
+}
+interface BookmarkItem {
+    type: 'bookmark';
+    key: string;
+    rank: number;
+    order: number;
+    name: string;
+    badge: BookmarkBadge;
+    trunk?: TrunkPill;
+}
+interface TagItem {
+    type: 'tag';
+    key: string;
+    rank: number;
+    order: number;
+    name: string;
+    badge: TagBadge;
+}
+type PillItem = WorkspaceItem | BookmarkItem | TagItem;
+
+function pillDisplayName(item: PillItem): string {
+    if (item.type === 'workspace') {
+        return `${item.name}@`;
+    }
+    const ref = item.badge.ref;
+    return ref.remote ? `${ref.name}@${ref.remote}` : ref.name;
+}
+
+const pillItems = $derived.by<PillItem[]>(() => {
+    const items: PillItem[] = [];
+    for (const workspace of commit.working_copies ?? []) {
+        const info = workspacesByName?.get(workspace);
+        const current = workspace === currentWorkspaceName;
+        const anomaly = Boolean(info?.stale || info?.missing);
+        items.push({
+            type: 'workspace',
+            key: `workspace:${workspace}`,
+            rank: current ? 0 : anomaly ? 1 : 3,
+            order: 0,
+            name: workspace,
+            workspace,
+            path: info?.path,
+            stale: info?.stale,
+            missing: info?.missing,
+            current,
+        });
+    }
+    for (const badge of bookmarkBadges) {
+        const isTrunk = trunkBadge?.ref === badge.ref;
+        const remoteOnly = Boolean(badge.ref.remote);
+        const anomaly = Boolean(badge.ref.conflict || badge.unsyncedRemotes?.length);
+        items.push({
+            type: 'bookmark',
+            key: `bookmark:${badge.ref.name}:${badge.ref.remote ?? ''}`,
+            rank: anomaly ? 1 : isTrunk ? 2 : remoteOnly ? 6 : 4,
+            order: isTrunk ? 1 : 2,
+            name: badge.ref.name,
+            badge,
+            trunk: isTrunk ? trunkBadge?.trunk : undefined,
+        });
+    }
+    for (const badge of tagBadges) {
+        items.push({
+            type: 'tag',
+            key: `tag:${badge.ref.name}:${badge.ref.remote ?? ''}`,
+            rank: badge.ref.remote ? 6 : 5,
+            order: 3,
+            name: badge.ref.name,
+            badge,
+        });
+    }
+    return items.sort((a, b) => a.order - b.order || a.name.localeCompare(b.name));
+});
+
+/*
+ * Chip widths are estimated from their text so allocation never depends on a
+ * second layout pass. The estimate only needs to be good enough to pick a
+ * count; final widths come from the browser.
+ */
+let measureContext: CanvasRenderingContext2D | null = null;
+function estimateTextWidth(text: string, fontSize: number): number {
+    if (typeof document === 'undefined') {
+        return text.length * fontSize * 0.55;
+    }
+    measureContext ??= document.createElement('canvas').getContext('2d');
+    if (!measureContext) {
+        return text.length * fontSize * 0.55;
+    }
+    measureContext.font = `${fontSize}px -apple-system, "Segoe UI", sans-serif`;
+    return measureContext.measureText(text).width;
+}
+
+function estimatePillWidth(item: PillItem): number {
+    const remote = item.type === 'workspace' ? 0 : item.badge.ref.remote ? 1 : 0;
+    const name = item.type === 'workspace' ? `${item.name}@` : item.badge.ref.name;
+    // padding + kind glyph + gaps
+    let width = 10 + 13 + 8 + estimateTextWidth(name, 11.5);
+    if (remote) {
+        width += estimateTextWidth(`@${item.badge.ref.remote ?? ''}`, 10);
+    }
+    if (
+        item.type !== 'workspace' &&
+        (item.badge.ref.conflict || ('unsyncedRemotes' in item.badge && item.badge.unsyncedRemotes?.length))
+    ) {
+        width += 18;
+    }
+    if (item.type === 'workspace' && (item.stale || item.missing)) {
+        width += 18;
+    }
+    return Math.min(width, 160);
+}
+
+/** Minimum subject width that keeps the row readable. */
+const SUBJECT_MIN_WIDTH = 56;
+/** Reserve for the `+N` chip when anything has to be collapsed. */
+const OVERFLOW_CHIP_WIDTH = 42;
+const CHIP_GAP = 4;
+
+let rowWidth = $state(0);
+let overflowOpen = $state(false);
+
+const pillAllocation = $derived.by(() => {
+    const widths = pillItems.map(estimatePillWidth);
+    const total = widths.reduce((sum, width) => sum + width + CHIP_GAP, 0);
+    if (!rowWidth || total <= rowWidth - SUBJECT_MIN_WIDTH - CHIP_GAP) {
+        return { visible: pillItems, hidden: [] as PillItem[] };
+    }
+    let remaining = rowWidth - SUBJECT_MIN_WIDTH - CHIP_GAP - OVERFLOW_CHIP_WIDTH - CHIP_GAP;
+    const keep = new Set<number>();
+    const byRank = pillItems
+        .map((item, index) => ({ item, index }))
+        .sort((a, b) => a.item.rank - b.item.rank || a.item.order - b.item.order);
+    for (const { index } of byRank) {
+        const cost = widths[index] + CHIP_GAP;
+        if (cost <= remaining) {
+            keep.add(index);
+            remaining -= cost;
+        }
+    }
+    return {
+        visible: pillItems.filter((_, index) => keep.has(index)),
+        hidden: pillItems.filter((_, index) => !keep.has(index)),
+    };
+});
+
+const visiblePills = $derived(pillAllocation.visible);
+const hiddenPills = $derived(pillAllocation.hidden);
+
+// A collapse that empties itself must not leave a panel open.
+$effect(() => {
+    if (hiddenPills.length === 0) {
+        overflowOpen = false;
+    }
+});
 </script>
+
+{#snippet renderPill(item: PillItem)}
+    {#if item.type === 'workspace'}
+        <WorkspacePill
+            workspace={item.workspace}
+            path={item.path}
+            stale={item.stale}
+            missing={item.missing}
+            current={item.current}
+            age={pillAge}
+        />
+    {:else if item.type === 'bookmark'}
+        {#if !item.badge.ref.remote && item.badge.ref.name === bookmarkDropName}
+            <BookmarkPill
+                bookmark={item.badge.ref}
+                syncedRemotes={item.badge.syncedRemotes}
+                unsyncedRemotes={item.badge.unsyncedRemotes}
+                style="opacity: 0.7; background-color: transparent; border-style: dashed;"
+            />
+        {:else}
+            <DraggableBookmark
+                bookmark={item.badge.ref}
+                syncedRemotes={item.badge.syncedRemotes}
+                unsyncedRemotes={item.badge.unsyncedRemotes}
+                trunk={item.trunk}
+                age={pillAge}
+                {dragManager}
+            />
+        {/if}
+    {:else}
+        <DraggableTag
+            tag={item.badge.ref}
+            syncedRemotes={item.badge.syncedRemotes}
+            age={pillAge}
+            {dragManager}
+        />
+    {/if}
+{/snippet}
 
 {#snippet renderBookmarks()}
     {#each bookmarkBadges as badge (JSON.stringify([badge.ref.name, badge.ref.remote ?? null]))}
@@ -367,27 +580,45 @@ const isTrunkRevision = $derived(trunkBookmarks !== undefined);
     <!-- Right Column: Description, Bookmarks, Code Forge Info -->
     <div class="right-column">
         <!-- Description & Bookmarks -->
-        <div class="desc-row">
+        <div class="desc-row" bind:clientWidth={rowWidth}>
             <!-- Reference chips sit between the change ID and the subject. -->
             <!-- Display order follows the graph layout lab: workspace, bookmark, tag. -->
             <span class="pills-group">
-                {#each commit.working_copies || [] as workspace (workspace)}
-                    {@const info = workspacesByName?.get(workspace)}
-                    <WorkspacePill
-                        {workspace}
-                        path={info?.path}
-                        stale={info?.stale}
-                        missing={info?.missing}
-                        current={workspace === currentWorkspaceName}
-                        age={pillAge}
-                    />
+                {#each visiblePills as item (item.key)}
+                    {@render renderPill(item)}
                 {/each}
-                {#if !codeForgeChange}
-                    {@render renderBookmarks()}
+
+                {#if hiddenPills.length > 0}
+                    <button
+                        type="button"
+                        class="pill-overflow"
+                        data-testid="pill-overflow"
+                        title={hiddenPills.map(pillDisplayName).join(', ')}
+                        data-hidden-refs={hiddenPills.map(pillDisplayName).join('\n')}
+                        aria-label={t('Show {0} more references', hiddenPills.length)}
+                        aria-expanded={overflowOpen}
+                        onclick={(e) => {
+                            e.stopPropagation();
+                            overflowOpen = !overflowOpen;
+                        }}
+                        onkeydown={(e) => {
+                            if (e.key === 'Escape') {
+                                overflowOpen = false;
+                            }
+                        }}
+                    >
+                        +{hiddenPills.length}
+                    </button>
                 {/if}
-                {#each tagBadges as badge (JSON.stringify([badge.ref.name, badge.ref.remote ?? null]))}
-                    <DraggableTag tag={badge.ref} syncedRemotes={badge.syncedRemotes} age={pillAge} {dragManager} />
-                {/each}
+
+                {#if overflowOpen && hiddenPills.length > 0}
+                    <!-- Expanded references overlay the list; the row never grows. -->
+                    <div class="pill-overflow-panel" role="group" aria-label={t('Hidden references')}>
+                        {#each hiddenPills as item (item.key)}
+                            {@render renderPill(item)}
+                        {/each}
+                    </div>
+                {/if}
 
                 {#if isOver && activeTag && !commit.tags?.some((tag) => tag.name === activeTag && !tag.remote)}
                     <TagPill
@@ -804,18 +1035,65 @@ const isTrunkRevision = $derived(trunkBookmarks !== undefined);
      * either fully readable or clipped whole at the pane edge).
      */
     .pills-group {
+        position: relative;
         display: flex;
         margin-right: 8px;
         flex: 0 0 auto;
         gap: 4px;
         align-items: center;
-        overflow: hidden;
         line-height: normal;
         min-width: 0;
     }
 
     .pills-group > :global(*) {
         flex-shrink: 0;
+    }
+
+    /* The overflow counter is neutral: it says nothing about any reference. */
+    .pill-overflow {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        flex: none;
+        height: 22px;
+        min-width: 28px;
+        padding: 0 5px;
+        border: 1px solid var(--vscode-panel-border, var(--vscode-sideBarSectionHeader-border, transparent));
+        border-radius: 5px;
+        background: none;
+        color: var(--vscode-descriptionForeground);
+        font: inherit;
+        font-size: 11px;
+        line-height: 1;
+        cursor: pointer;
+    }
+
+    .pill-overflow:hover {
+        color: var(--vscode-foreground);
+        border-color: var(--vscode-foreground);
+    }
+
+    .pill-overflow:focus-visible {
+        outline: 1px solid var(--vscode-focusBorder);
+        outline-offset: 1px;
+    }
+
+    /* Expanded references overlay the list: the row height never changes. */
+    .pill-overflow-panel {
+        position: absolute;
+        top: calc(100% + 2px);
+        left: 0;
+        z-index: 20;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px;
+        width: max-content;
+        max-width: min(360px, 90vw);
+        padding: 6px;
+        border: 1px solid var(--vscode-panel-border, var(--vscode-sideBarSectionHeader-border, transparent));
+        border-radius: 6px;
+        background: var(--vscode-sideBar-background, var(--vscode-editor-background));
+        box-shadow: 0 4px 12px var(--vscode-widget-shadow, rgb(0 0 0 / 0.25));
     }
 
     .drop-badge {

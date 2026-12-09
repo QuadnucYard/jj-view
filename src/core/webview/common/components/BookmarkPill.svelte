@@ -54,6 +54,11 @@ const pillClass = $derived([isRemote ? 'remote' : '', isShared || isUnsynced ? '
 const remoteSeparator = $derived(label.indexOf('@'));
 const namePart = $derived(remoteSeparator === -1 ? label : label.slice(0, remoteSeparator));
 const remotePart = $derived(remoteSeparator === -1 ? '' : label.slice(remoteSeparator));
+// Long names shorten in the middle: keep the last path segment readable.
+// Only names with a path separator need the head/tail split.
+const nameTailStart = $derived(namePart.lastIndexOf('/'));
+const nameHead = $derived(nameTailStart === -1 ? namePart : namePart.slice(0, nameTailStart + 1));
+const nameTail = $derived(nameTailStart === -1 ? '' : namePart.slice(nameTailStart + 1));
 const bookmarkTitle = $derived.by(() => {
     if (isRemote) {
         return [
@@ -110,7 +115,7 @@ let vscodeContext = $derived(
             <span role="img" aria-label={syncStatus ?? 'Local only'} class="codicon codicon-bookmark"></span>
         {/if}
         <span class="pill-label"
-            >{namePart}{#if remotePart}<span class="pill-remote">{remotePart}</span>{/if}</span
+            >{#if nameTail}<span class="pill-head">{nameHead}</span><span class="pill-tail">{nameTail}</span>{:else}{namePart}{/if}{#if remotePart}<span class="pill-remote">{remotePart}</span>{/if}</span
         >
         {#if bookmark.conflict}
             <span

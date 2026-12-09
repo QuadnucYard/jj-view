@@ -23,6 +23,10 @@ test('copies graph badge names and workspace paths from context menus', async ({
                 ['.tag-wrapper', 'release-1.0'],
                 ['.workspace-wrapper', 'secondary'],
             ]) {
+                const overflow = page.locator(`[data-testid="pill-overflow"][data-hidden-refs*="${name}"]`);
+                if (await overflow.count()) {
+                    await overflow.first().click({ force: true });
+                }
                 const badge = page.locator(`.commit-row ${selector}`).filter({ hasText: name });
                 await expect(badge).toBeVisible();
                 await badge.locator('.pill-label').click({ button: 'right' });
