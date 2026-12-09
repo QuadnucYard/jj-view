@@ -92,7 +92,8 @@ graphTest('distinguishes graph bookmark sync states and tags', async ({ page, se
     await expect(local.getByRole('img', { name: 'Local only' })).toHaveClass(/codicon-bookmark/);
     await expect(remoteOnly.getByRole('img', { name: 'Remote only' })).toHaveClass(/codicon-bookmark/);
     await expect(syncedIcon).toHaveClass(/codicon-bookmark/);
-    await expect(draft.getByRole('img', { name: unsynced })).toHaveClass(/codicon-bookmark/);
+    // A differing remote target is reported with the mismatch marker, not a warning.
+    await expect(draft.locator('.pill-status')).toHaveText('≠');
     await expect(origin.getByRole('img', { name: unsynced })).toBeVisible();
     await expect(mirror.getByRole('img', { name: unsynced })).toBeVisible();
     await expect(pill('published@origin')).toHaveCount(0);

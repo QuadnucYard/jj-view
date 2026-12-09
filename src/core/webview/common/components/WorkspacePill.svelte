@@ -11,18 +11,22 @@ interface Props {
     workspace: string;
     path?: string;
     stale?: boolean;
+    /** Whether the recorded checkout directory is gone. */
+    missing?: boolean;
     /** Whether this is the workspace the graph is showing. */
     current?: boolean;
     style?: string;
     age?: PillAge;
 }
 
-let { workspace, path, stale = false, current = false, style = '', age }: Props = $props();
+let { workspace, path, stale = false, missing = false, current = false, style = '', age }: Props = $props();
 
 /* Workspace identity is amber; staleness is a state on top of it, never a hue. */
 const accent = $derived('var(--vscode-charts-yellow, var(--vscode-foreground))');
 const title = $derived(
-    [`${workspace}@${stale ? ' (stale)' : ''}`, path ? `${path}` : undefined].filter(Boolean).join('\n'),
+    [`${workspace}@${stale ? ' (stale)' : ''}${missing ? ' (missing directory)' : ''}`, path ? `${path}` : undefined]
+        .filter(Boolean)
+        .join('\n'),
 );
 
 let vscodeContext = $derived(
@@ -31,6 +35,7 @@ let vscodeContext = $derived(
         workspaceName: workspace,
         workspacePath: path,
         workspaceStale: stale,
+        workspaceMissing: missing,
         preventDefaultContextMenuItems: true,
     }),
 );
@@ -40,10 +45,11 @@ let vscodeContext = $derived(
     data-vscode-context={vscodeContext}
     class="workspace-wrapper"
     class:stale
+    class:missing
     class:current
 >
     <BasePill
-        className={`workspace${stale ? ' stale' : ''}${current ? ' current' : ''}`}
+        className={`workspace${missing ? ' missing' : ''}${current ? ' current' : ''}`}
         copyName={workspace}
         {title}
         {age}
@@ -55,6 +61,13 @@ let vscodeContext = $derived(
         </span>
         {#if stale}
             <span role="img" aria-label={t('Stale workspace')} class="pill-status codicon codicon-clock warning"></span>
+        {/if}
+        {#if missing}
+            <span
+                role="img"
+                aria-label={t('Workspace directory missing')}
+                class="pill-status codicon codicon-folder error"
+            ></span>
         {/if}
     </BasePill>
 </span>

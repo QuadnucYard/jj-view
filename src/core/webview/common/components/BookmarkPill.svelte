@@ -104,10 +104,24 @@ let vscodeContext = $derived(
         {#if trunk}
             <span role="img" aria-label={t('Trunk bookmark')} class="codicon codicon-git-branch"></span>
         {/if}
-        <span role="img" aria-label={syncStatus ?? 'Local only'} class="codicon codicon-bookmark"></span>
+        {#if bookmark.conflict || isUnsynced}
+            <span aria-hidden="true" class="codicon codicon-bookmark"></span>
+        {:else}
+            <span role="img" aria-label={syncStatus ?? 'Local only'} class="codicon codicon-bookmark"></span>
+        {/if}
         <span class="pill-label"
             >{namePart}{#if remotePart}<span class="pill-remote">{remotePart}</span>{/if}</span
         >
+        {#if bookmark.conflict}
+            <span
+                role="img"
+                aria-label={t('Conflicted bookmark')}
+                title={t('Conflicted bookmark')}
+                class="pill-status codicon codicon-git-branch-conflicts error"
+            ></span>
+        {:else if isUnsynced}
+            <span role="img" aria-label={syncStatus} class="pill-status">≠</span>
+        {/if}
     </BasePill>
 </span>
 

@@ -236,6 +236,8 @@ const bookmarkBadges = $derived(
         : commitBookmarkBadges,
 );
 const trunkBadge = $derived(trunkBookmarks ? getTrunkBadge(commitBookmarkBadges, trunkBookmarks) : undefined);
+// The trunk() revision is marked independently of any trunk bookmark it carries.
+const isTrunkRevision = $derived(trunkBookmarks !== undefined);
 </script>
 
 {#snippet renderBookmarks()}
@@ -338,6 +340,16 @@ const trunkBadge = $derived(trunkBookmarks ? getTrunkBadge(commitBookmarkBadges,
                     /{offsetPart}
                 </span>
             {/if}
+            {#if isTrunkRevision}
+                <span
+                    class="trunk-revision-marker"
+                    role="img"
+                    aria-label={t('Trunk revision')}
+                    title={t('Trunk revision')}
+                >
+                    <span class="codicon codicon-git-branch" aria-hidden="true"></span>
+                </span>
+            {/if}
         </span>
 
         {#if graphShowCommitId && commit.commit_id_shortest}
@@ -365,6 +377,7 @@ const trunkBadge = $derived(trunkBookmarks ? getTrunkBadge(commitBookmarkBadges,
                         {workspace}
                         path={info?.path}
                         stale={info?.stale}
+                        missing={info?.missing}
                         current={workspace === currentWorkspaceName}
                         age={pillAge}
                     />
@@ -713,6 +726,15 @@ const trunkBadge = $derived(trunkBookmarks ? getTrunkBadge(commitBookmarkBadges,
         align-items: center;
         opacity: 1;
         font-family: monospace;
+    }
+
+    /* The trunk() target is a revision role, independent of trunk bookmarks. */
+    .trunk-revision-marker {
+        display: inline-flex;
+        align-items: center;
+        margin-left: 4px;
+        color: var(--vscode-charts-purple, var(--vscode-descriptionForeground));
+        font-size: 12px;
     }
 
     /*
