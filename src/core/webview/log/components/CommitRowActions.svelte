@@ -35,6 +35,27 @@ $effect(() => {
     onWidthChange(width);
 });
 
+interface ActionButton {
+    id: CommitAction;
+    title: string;
+    icon: string;
+}
+
+/** One table drives both the buttons and their context-menu identity. */
+const buttons = $derived.by<ActionButton[]>(() =>
+    (
+        [
+            { id: 'describe', title: t('Describe'), icon: 'codicon-edit', visible: actions.describe },
+            { id: 'newChild', title: t('New Child'), icon: 'codicon-plus', visible: actions.newChild },
+            { id: 'edit', title: t('Edit Commit'), icon: 'codicon-sign-in', visible: actions.edit },
+            { id: 'squash', title: t('Squash'), icon: 'codicon-arrow-down', visible: actions.squash },
+            { id: 'abandon', title: t('Abandon'), icon: 'codicon-trash', visible: actions.abandon },
+        ] as const
+    )
+        .filter((button) => button.visible)
+        .map(({ id, title, icon }) => ({ id, title, icon })),
+);
+
 function run(action: CommitAction, event: MouseEvent): void {
     event.stopPropagation();
     onAction(action, { changeId });
@@ -59,50 +80,18 @@ function run(action: CommitAction, event: MouseEvent): void {
     })}
     onclick={(e) => e.stopPropagation()}
 >
-    {#if actions.describe}
+    {#each buttons as button (button.id)}
         <IconButton
-            title={t('Describe')}
-            icon="codicon-edit"
-            onClick={(e) => run('describe', e)}
-            contextData={{ webviewSection: 'commitAction', 'jj.actionId': 'describe', actionTitle: 'Describe' }}
-        />
-    {/if}
-    {#if actions.newChild}
-        <IconButton
-            title={t('New Child')}
-            icon="codicon-plus"
-            onClick={(e) => run('newChild', e)}
+            title={button.title}
+            icon={button.icon}
+            onClick={(e) => run(button.id, e)}
             contextData={{
                 webviewSection: 'commitAction',
-                'jj.actionId': 'newChild',
-                actionTitle: t('New Child'),
+                'jj.actionId': button.id,
+                actionTitle: button.title,
             }}
         />
-    {/if}
-    {#if actions.edit}
-        <IconButton
-            title={t('Edit Commit')}
-            icon="codicon-sign-in"
-            onClick={(e) => run('edit', e)}
-            contextData={{ webviewSection: 'commitAction', 'jj.actionId': 'edit', actionTitle: t('Edit') }}
-        />
-    {/if}
-    {#if actions.squash}
-        <IconButton
-            title={t('Squash')}
-            icon="codicon-arrow-down"
-            onClick={(e) => run('squash', e)}
-            contextData={{ webviewSection: 'commitAction', 'jj.actionId': 'squash', actionTitle: t('Squash') }}
-        />
-    {/if}
-    {#if actions.abandon}
-        <IconButton
-            title={t('Abandon')}
-            icon="codicon-trash"
-            onClick={(e) => run('abandon', e)}
-            contextData={{ webviewSection: 'commitAction', 'jj.actionId': 'abandon', actionTitle: t('Abandon') }}
-        />
-    {/if}
+    {/each}
     <button
         type="button"
         class="icon-button actions-more"
