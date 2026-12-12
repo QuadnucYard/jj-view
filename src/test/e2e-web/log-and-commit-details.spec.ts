@@ -41,7 +41,7 @@ test('switches to compact changed-file folders and splits only visible selection
     const widget = details.locator('[data-file-path="src/core/ui/widget.ts"]');
     const root = details.locator('[data-file-path="README.md"]');
     await expect(details.getByRole('heading', { name: 'Changed Files (5)' })).toBeVisible();
-    await expect(renamed).toHaveText(/old\/original\.txt → src\/core\/ui\/renamed\.txt/);
+    await expect(renamed).toHaveText(/src\/core\/ui\/renamed\.txt ← old\/original\.txt/);
 
     await recordGifFlow(
         page,
@@ -49,7 +49,7 @@ test('switches to compact changed-file folders and splits only visible selection
             await capture();
             await treeToggle.click();
             await expect(folder).toHaveAttribute('aria-expanded', 'true');
-            await expect(renamed).toHaveText(/old\/original\.txt → renamed\.txt/);
+            await expect(renamed).toHaveText(/renamed\.txt ← old\/original\.txt/);
             await expect(details.getByRole('button', { name: 'docs', exact: true })).toBeVisible();
             await expect(details.getByRole('button', { name: 'one', exact: true })).toBeVisible();
             await expect(details.getByRole('button', { name: 'two', exact: true })).toBeVisible();

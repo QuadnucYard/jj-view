@@ -293,7 +293,7 @@ function getFileLabel({ path, oldPath, status }: JjStatusEntry): { dir: string; 
         }
         const oldName = fileBasename(oldPath);
         const source = oldPath.slice(0, -oldName.length) === path.slice(0, -name.length) ? oldName : oldPath;
-        return { dir: '', name: `${source} → ${name}`, title: `${oldPath} → ${path}` };
+        return { dir: '', name: `${name} ← ${source}`, title: `${path} ← ${oldPath}` };
     }
     if (status !== 'renamed' || !oldPath || oldPath === path) {
         const nameStart = path.lastIndexOf('/') + 1;
@@ -308,7 +308,7 @@ function getFileLabel({ path, oldPath, status }: JjStatusEntry): { dir: string; 
         sharedDirs++;
     }
 
-    const title = `${oldPath} → ${path}`;
+    const title = `${path} ← ${oldPath}`;
     if (sharedDirs === 0) {
         return { dir: '', name: title, title };
     }
@@ -317,7 +317,7 @@ function getFileLabel({ path, oldPath, status }: JjStatusEntry): { dir: string; 
     const newSuffix = newParts.slice(sharedDirs).join('/');
     return {
         dir: `${newParts.slice(0, sharedDirs).join('/')}/`,
-        name: `{${oldSuffix} → ${newSuffix}}`,
+        name: `{${newSuffix} ← ${oldSuffix}}`,
         title,
     };
 }
