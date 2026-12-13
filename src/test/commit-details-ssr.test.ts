@@ -201,7 +201,7 @@ describe('CommitDetailsApp SSR Rendering', () => {
 
         expect(html).toContain('file-path-container');
         expect(html).toContain('src/core/webview/');
-        expect(html).toContain('CommitDetails.svelte</span>');
+        expect(html).toMatch(/CommitDetails\.svelte(?:<!--.*?-->)*<\/span>/);
         expect(html).toMatch(
             /<span class="file-dir[^"]*">src\/core\/webview\/<\/span>(?:<!--.*?-->)*<span class="file-name/,
         );

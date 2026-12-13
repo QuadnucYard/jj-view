@@ -285,7 +285,12 @@ function copyToClipboard(text: string, id: 'change' | 'commit') {
         .catch(() => {});
 }
 
-function getFileLabel({ path, oldPath, status }: JjStatusEntry): { dir: string; name: string; title: string } {
+function getFileLabel({ path, oldPath, status }: JjStatusEntry): {
+    dir: string;
+    name: string;
+    source?: string;
+    title: string;
+} {
     if (treeMode) {
         const name = fileBasename(path);
         if (status !== 'renamed' || !oldPath || oldPath === path) {
@@ -293,7 +298,7 @@ function getFileLabel({ path, oldPath, status }: JjStatusEntry): { dir: string; 
         }
         const oldName = fileBasename(oldPath);
         const source = oldPath.slice(0, -oldName.length) === path.slice(0, -name.length) ? oldName : oldPath;
-        return { dir: '', name: `${name} ← ${source}`, title: `${path} ← ${oldPath}` };
+        return { dir: '', name, source, title: `${path} ← ${oldPath}` };
     }
     if (status !== 'renamed' || !oldPath || oldPath === path) {
         const nameStart = path.lastIndexOf('/') + 1;
@@ -310,14 +315,15 @@ function getFileLabel({ path, oldPath, status }: JjStatusEntry): { dir: string; 
 
     const title = `${path} ← ${oldPath}`;
     if (sharedDirs === 0) {
-        return { dir: '', name: title, title };
+        return { dir: '', name: path, source: oldPath, title };
     }
 
     const oldSuffix = oldParts.slice(sharedDirs).join('/');
     const newSuffix = newParts.slice(sharedDirs).join('/');
     return {
         dir: `${newParts.slice(0, sharedDirs).join('/')}/`,
-        name: `{${newSuffix} ← ${oldSuffix}}`,
+        name: `{${newSuffix}`,
+        source: `${oldSuffix}}`,
         title,
     };
 }
@@ -1195,7 +1201,7 @@ function getFileStatusLabel(status: JjStatusEntry['status']): string {
     {/snippet}
 
     {#snippet fileRow(file: JjStatusEntry, depth: number)}
-        {@const { dir, name, title } = getFileLabel(file)}
+        {@const { dir, name, source, title } = getFileLabel(file)}
         {@const conflictLabel = file.conflictSides ? t('{0}-way conflict', file.conflictSides) : t('Conflicted file')}
         {@const isSelected = selectedPaths.has(file.path)}
         <button
@@ -1224,7 +1230,7 @@ function getFileStatusLabel(status: JjStatusEntry['status']): string {
                 aria-label={file.conflicted ? conflictLabel : undefined}
             ></span>
             <span class="file-path-container" {title}>
-                {#if dir}<span class="file-dir">{dir}</span>{/if}<span class="file-name" style:color={file.conflicted ? 'var(--vscode-gitDecoration-conflictingResourceForeground, #e51400)' : undefined}>{name}</span>
+                {#if dir}<span class="file-dir">{dir}</span>{/if}<span class="file-name" style:color={file.conflicted ? 'var(--vscode-gitDecoration-conflictingResourceForeground, #e51400)' : undefined}>{name}{#if source}<span class="file-rename-source">{` ← ${source}`}</span>{/if}</span>
             </span>
             <span class="file-meta-group">
                 {#if file.additions !== undefined || file.deletions !== undefined}
@@ -2009,6 +2015,10 @@ function getFileStatusLabel(status: JjStatusEntry['status']): string {
     .file-name {
         color: var(--vscode-foreground);
         font-weight: 500;
+    }
+
+    .file-rename-source {
+        font-weight: 400;
     }
 
     .file-meta-group {
