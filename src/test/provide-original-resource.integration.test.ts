@@ -5,6 +5,7 @@
 
 import * as assert from 'node:assert';
 import * as path from 'node:path';
+import * as sinon from 'sinon';
 import * as vscode from 'vscode';
 import { Uri } from '../core/uri-utils';
 import type { Api } from '../vscode/extension';
@@ -102,8 +103,7 @@ suite('JjScmProvider provideOriginalResource Integration Test', () => {
         assert.strictEqual(query.get('side'), 'left', 'Side should be left');
     });
 
-    test('refreshes the original resource after committing an open file', async () => {
-        const fileName = 'commit-baseline.txt';
+    async function openChangedFile(fileName: string) {
         const originalContent = 'one\ntwo\nthree\n';
         const committedContent = 'ONE\ntwo\nthree\n';
         repo.writeFile(fileName, originalContent);
@@ -113,44 +113,65 @@ suite('JjScmProvider provideOriginalResource Integration Test', () => {
 
         const document = await vscode.workspace.openTextDocument(Uri.file(path.join(repo.path, fileName)));
         const editor = await vscode.window.showTextDocument(document);
-        const end = new vscode.Selection(2, 0, 2, 0);
-        const goToNextChange = 'workbench.action.editor.nextChange';
-        editor.selection = end;
-        assert.ok(
-            await waitUntil(async () => {
-                await vscode.commands.executeCommand(goToNextChange);
-                return editor.selection.active.line === 0;
-            }, 5000),
-            'Quick diff should navigate to the modified line before committing',
-        );
+        const nextChange = async () => {
+            editor.selection = new vscode.Selection(2, 0, 2, 0);
+            await vscode.commands.executeCommand('workbench.action.editor.nextChange');
+            return editor.selection.active.line;
+        };
+        assert.ok(await waitUntil(async () => (await nextChange()) === 0, 5000), 'Expected a first-line change');
         const originalUri = await scmProvider.provideOriginalResource(document.uri);
         assert.ok(originalUri);
         const originalDocument = await vscode.workspace.openTextDocument(originalUri);
         assert.strictEqual(originalDocument.getText(), originalContent);
 
+        const assertClean = async () => {
+            assert.strictEqual(repo.getFileContent('@-', fileName), committedContent);
+            assert.strictEqual(vscode.window.activeTextEditor?.document, document);
+            const api = vscode.extensions.getExtension<Api>('jj-view.jj-view')?.exports;
+            const activeScm = api?.scmProviders.get(contextHelper.repository.rootUri.fsPath);
+            assert.ok(activeScm);
+            const refreshedUri = await activeScm.provideOriginalResource(document.uri);
+            assert.ok(refreshedUri);
+            const refreshedKey = refreshedUri.toString();
+            assert.notStrictEqual(refreshedKey, originalUri.toString());
+            assert.ok(
+                await waitUntil(
+                    () =>
+                        vscode.workspace.textDocuments.some(
+                            (doc) => doc.uri.toString() === refreshedKey && doc.getText() === committedContent,
+                        ),
+                    5000,
+                ),
+                'Quick diff should load the new parent in the open editor',
+            );
+            assert.ok(await waitUntil(async () => (await nextChange()) === 2, 5000), 'Expected no remaining change');
+        };
+        return { originalUri, assertClean };
+    }
+
+    test('squash clears quick diff even if the old comparison stays cached', async function () {
+        this.timeout(60000);
+        const { originalUri, assertClean } = await openChangedFile('squash-baseline.txt');
+        // Simulate a stale reload of the old virtual document. The disk editor
+        // receives no content change when the squash rewrites its parent.
+        const provider = scmProvider.viewFileSystemProvider;
+        assert.ok(provider);
+        const read = provider.readFile.bind(provider);
+        const cached = await read(originalUri);
+        const stub = sinon.stub(provider, 'readFile').callsFake(async (uri) => {
+            return uri.toString() === originalUri.toString() ? cached : read(uri);
+        });
+        try {
+            await vscode.commands.executeCommand('jj-view.squashRevisionIntoParentKeepMessage');
+            await assertClean();
+        } finally {
+            stub.restore();
+        }
+    });
+
+    test('refreshes the original resource after committing an open file', async () => {
+        const { assertClean } = await openChangedFile('commit-baseline.txt');
         await vscode.commands.executeCommand('jj-view.commit');
-
-        assert.strictEqual(repo.getFileContent('@-', fileName), committedContent);
-        assert.strictEqual(vscode.window.activeTextEditor?.document, document);
-        const api = vscode.extensions.getExtension<Api>('jj-view.jj-view')?.exports;
-        const activeScm = api?.scmProviders.get(contextHelper.repository.rootUri.fsPath);
-        assert.ok(activeScm);
-        const refreshedUri = await activeScm.provideOriginalResource(document.uri);
-        assert.strictEqual(refreshedUri?.toString(), originalUri.toString());
-        await waitUntil(() => originalDocument.getText() === committedContent);
-        assert.strictEqual(originalDocument.getText(), document.getText());
-
-        editor.selection = end;
-        assert.ok(
-            await waitUntil(async () => {
-                await vscode.commands.executeCommand(goToNextChange);
-                if (editor.selection.isEqual(end)) {
-                    return true;
-                }
-                editor.selection = end;
-                return false;
-            }, 5000),
-            'Quick diff should have no remaining change to navigate to',
-        );
+        await assertClean();
     });
 });

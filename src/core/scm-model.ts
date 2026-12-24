@@ -150,18 +150,28 @@ export class ScmModel implements Disposable {
         }
 
         // Keep the comparison available when a tracked file becomes clean in an open editor.
-        const commitId = this._currentEntry?.commit_id;
-        if (!statusEntry && (!commitId || !(await this.jj.fileExistsAtRevision(uri.fsPath, commitId)))) {
+        const entry = this._currentEntry;
+        if (!statusEntry && (!entry || !(await this.jj.fileExistsAtRevision(uri.fsPath, entry.commit_id)))) {
             return undefined;
         }
 
         const revision = getRevisionFromUri(uri) || '@';
         const leftPath = statusEntry?.oldPath || statusEntry?.path || relativePath;
 
-        return createRepoFileUri(this.jj.workspaceRoot, leftPath, 'jj-view', {
+        const original = createRepoFileUri(this.jj.workspaceRoot, leftPath, 'jj-view', {
             fragment: encodeJjViewQuery({ mode: 'diff', root: this.jj.workspaceRoot, base: revision, side: 'left' }),
             platform: this.jj.system.platform,
         });
+        if (revision !== '@' || !entry) {
+            return original;
+        }
+
+        // VS Code reuses the original text model while its URI is unchanged.
+        // A squash rewrites the parents without touching the disk editor. Key
+        // the model by all parents, keeping JJ's merged left side and a stable
+        // URI across ordinary working-copy edits.
+        const parents = entry.parents.map((parent) => parent.commit_id).join(',');
+        return original.with({ query: `parents=${parents}` });
     }
 
     public async updateSnapshot(event: { reason: string }): Promise<void> {

@@ -64,6 +64,31 @@ test.describe('Quick Diff E2E', () => {
         await expect(markers).toHaveCount(1);
     });
 
+    test('Squashing the working copy clears gutter markers in the open editor', async ({ vscode }) => {
+        repo = new TestRepo();
+        repo.init();
+        const fileName = 'squash-working-copy.txt';
+        repo.writeFile(fileName, 'one\ntwo\nthree\n');
+        repo.new();
+        const { page } = await vscode.openWorkspace(repo, { 'git.enabled': true });
+        const editor = await openFileInEditor(vscode, page, fileName, repo);
+        const markers = editor.locator('.dirty-diff-modified, .dirty-diff-added, .dirty-diff-deleted');
+        await vscode.evaluate(async (vscode) => {
+            const editor = vscode.window.activeTextEditor;
+            if (!editor) {
+                throw new Error('Expected an open editor');
+            }
+            await editor.edit((edit) => edit.replace(editor.document.lineAt(0).range, 'ONE'));
+            await editor.document.save();
+        });
+        await expect(markers.first()).toBeVisible();
+
+        await vscode.executeCommand('jj-view.squashRevisionIntoParentKeepMessage');
+        expect(repo.getFileContent('@-', fileName)).toBe('ONE\ntwo\nthree\n');
+        await expect(editor).toBeVisible();
+        await expect(markers).toHaveCount(0);
+    });
+
     test('Gutter decorations and Diff Editor refresh after squash', async ({ vscode }) => {
         repo = new TestRepo();
         repo.init();

@@ -115,6 +115,26 @@ describe('ScmModel Domain Unit Tests', () => {
         expect(log[0]?.description?.trim()).toBe('New working copy message');
     });
 
+    test('quick diff keeps its original across saves and replaces it on a parent rewrite', async () => {
+        const uri = Uri.file(path.join(testRepo.path, 'file.txt'));
+        testRepo.writeFile('file.txt', 'before\n');
+        testRepo.new();
+        testRepo.writeFile('file.txt', 'first edit\n');
+        await scmModel.refresh({ forceSnapshot: true });
+        const original = await scmModel.getOriginalResourceUri(uri);
+        expect(original).toBeDefined();
+
+        testRepo.writeFile('file.txt', 'second edit\n');
+        await scmModel.refresh({ forceSnapshot: true });
+        expect((await scmModel.getOriginalResourceUri(uri))?.toString()).toBe(original?.toString());
+
+        testRepo.squash();
+        await scmModel.refresh();
+        const refreshed = await scmModel.getOriginalResourceUri(uri);
+        expect(refreshed).toBeDefined();
+        expect(refreshed?.toString()).not.toBe(original?.toString());
+    });
+
     test('getOriginalResourceUri builds full-path jj-view URIs matching file:// paths on modified files', async () => {
         const sharedLines = Array.from({ length: 10 }, (_, idx) => `line ${idx + 1}`).join('\n');
         await buildGraph(testRepo, [
