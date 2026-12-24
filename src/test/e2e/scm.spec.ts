@@ -926,7 +926,7 @@ test.describe('SCM Pane E2E', () => {
         ]);
     });
 
-    test('Keeps the Working Copy diff tab open after committing', async ({ vscode }) => {
+    test('Keeps the committed revision in the Working Copy diff tab', async ({ vscode }) => {
         const repo = new TestRepo();
         repo.init();
         const file = 'file.txt';
@@ -936,7 +936,7 @@ test.describe('SCM Pane E2E', () => {
                 label: 'wc',
                 parents: ['base'],
                 description: 'Commit working copy',
-                files: { [file]: 'committed content\n' },
+                files: { [file]: 'committed content\n', 'second.txt': 'another change\n' },
                 isCurrentWorkingCopy: true,
             },
         ]);
@@ -945,15 +945,24 @@ test.describe('SCM Pane E2E', () => {
             process.platform === 'win32' ? repo.path.replace(/^[A-Z]:/, (drive) => drive.toLowerCase()) : repo.path;
         const { page } = await vscode.openWorkspace({ path: workspacePath }, { 'jj-view.openDiffOnClick': true });
         await openScmDiff(page, file, /Working Copy/);
+        const changeId = repo.getWorkingCopyId();
         const tab = await waitForTab(page, file);
+        await tab.dblclick();
+        await openScmDiff(page, 'second.txt', /Working Copy/);
+        const second = await waitForTab(page, 'second.txt');
+        await openScmDiff(page, file, /Working Copy/);
         const original = page.locator('.monaco-diff-editor .editor.original');
         await expect(original).toContainText('base content');
 
         await page.getByRole('button', { name: 'Commit (Ctrl+Enter)' }).first().click();
 
         await expectFileInScmGroup(page, /Commit working copy/, file);
-        await expect(tab).toBeVisible();
-        await expect(original).toContainText('committed content');
+        await expect(page.getByRole('tab', { name: /(?:file|second)\.txt.*Working Copy/ })).toHaveCount(0);
+        await expect(second).toContainText(changeId);
+        await expect(tab).toContainText(changeId);
+        await expect(tab).toHaveAttribute('aria-selected', 'true');
+        await expect(original).toContainText('base content');
+        await expect(page.locator('.monaco-diff-editor .editor.modified')).toContainText('committed content');
     });
 
     test('Keyboard Shortcuts: Ctrl+S and Ctrl+Enter', async ({ vscode }) => {

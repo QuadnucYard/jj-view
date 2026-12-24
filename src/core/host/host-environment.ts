@@ -4,6 +4,7 @@
  */
 
 import type { JjStatusEntry } from '../jj-types';
+import type { JjResourceState } from '../scm-resource-state';
 import type { Uri } from '../uri-utils';
 import type { Event } from './events';
 import type { HostSystem } from './host-system';
@@ -106,6 +107,7 @@ export interface HostDiffTab {
     readonly modifiedUri: Uri;
     readonly isDirty?: boolean;
     readonly label?: string;
+    replace?(state: JjResourceState): Promise<void>;
     close(): Promise<void>;
 }
 

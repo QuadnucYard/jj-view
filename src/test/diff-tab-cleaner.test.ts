@@ -253,21 +253,45 @@ describe('Diff Tab Cleaner', () => {
         });
     });
 
-    describe('closeInvalidDiffEditors', () => {
-        it('keeps a working-copy diff open after its file is committed', async () => {
+    describe('refreshDiffEditors', () => {
+        it('retargets only clean working-copy diffs for committed files', async () => {
             const entry = { path: 'file.txt', status: 'added' } as const;
             repo.writeFile(entry.path, 'content');
             const [before] = await jj.getLog({ revision: '@', limit: 1 });
             expect(before.changes).toContainEqual(expect.objectContaining(entry));
             const { leftUri, rightUri } = createDiffUris(entry, '@', repo.path);
-            const tab = createMockDiffTab(toAbsoluteEditorUri(leftUri), toAbsoluteEditorUri(rightUri));
-            host.documents.openDiffTabs = [tab];
+            const tab = {
+                ...createMockDiffTab(toAbsoluteEditorUri(leftUri), toAbsoluteEditorUri(rightUri)),
+                replace: vi.fn(),
+            };
+            const dirty = { ...tab, isDirty: true, replace: vi.fn() };
+            const comparison = {
+                ...tab,
+                originalUri: createRevisionUri(repo.path, rightUri.fsPath, '@'),
+                replace: vi.fn(),
+            };
+            const other = createDiffUris({ ...entry, path: 'other.txt' }, '@', repo.path);
+            const unrelated = { ...createMockDiffTab(other.leftUri, other.rightUri), replace: vi.fn() };
+            host.documents.openDiffTabs = [tab, dirty, comparison, unrelated];
 
             await jj.commit('Add file');
             const [after] = await jj.getLog({ revision: '@', limit: 1 });
             expect(after.changes).toEqual([]);
-            await cleaner.closeInvalidDiffEditors(after.changes);
+            const [committed] = await jj.getLog({ revision: '@-', limit: 1 });
+            await cleaner.refreshDiffEditors({ workingCopyChanges: after.changes, committedWorkingCopy: committed });
 
+            const expected = createDiffUris(entry, before.change_id, repo.path, { editable: true });
+            expect(tab.replace).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    revision: before.change_id,
+                    leftUri: expected.leftUri,
+                    rightUri: expected.rightUri,
+                    diffTitle: `file.txt (${before.change_id})`,
+                }),
+            );
+            expect(dirty.replace).not.toHaveBeenCalled();
+            expect(comparison.replace).not.toHaveBeenCalled();
+            expect(unrelated.replace).not.toHaveBeenCalled();
             expect(tab.close).not.toHaveBeenCalled();
         });
 
@@ -294,7 +318,7 @@ describe('Diff Tab Cleaner', () => {
             const unchanged = createDiffUris({ path: 'unchanged.txt', status: 'modified' }, '@', repo.path);
             const unaffected = createMockDiffTab(unchanged.leftUri, unchanged.rightUri);
             host.documents.openDiffTabs = [clean, dirty, valid, comparison, unaffected];
-            await cleaner.closeInvalidDiffEditors([entry]);
+            await cleaner.refreshDiffEditors({ workingCopyChanges: [entry] });
             expect(clean.close).toHaveBeenCalledOnce();
             expect(dirty.close).not.toHaveBeenCalled();
             expect(valid.close).not.toHaveBeenCalled();
@@ -323,7 +347,7 @@ describe('Diff Tab Cleaner', () => {
 
             host.documents.openDiffTabs = [tab1, tab2];
 
-            await cleaner.closeInvalidDiffEditors();
+            await cleaner.refreshDiffEditors();
 
             expect(tab2.close).toHaveBeenCalledTimes(1);
             expect(tab1.close).not.toHaveBeenCalled();

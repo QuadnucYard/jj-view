@@ -19,7 +19,7 @@ import type { JjStatusEntry } from '../../src/core/jj-types';
 import type { JjViewFsService } from '../../src/core/jj-view-fs-service';
 import { t } from '../../src/core/l10n';
 import { pathIsAbsolute, pathJoin, stripLeadingSeparators } from '../../src/core/path-utils';
-import type { ScmModel, ScmSnapshot } from '../../src/core/scm-model';
+import type { ScmModel, ScmSnapshot, ScmSnapshotUpdate } from '../../src/core/scm-model';
 import { createJjResourceState, type JjResourceState } from '../../src/core/scm-resource-state';
 import { getRepoRelativePath, getUriParams, Uri } from '../../src/core/uri-utils';
 import type { WebviewTransport } from '../../src/core/webview/transport/types';
@@ -588,7 +588,7 @@ $effect(() => {
     if (repoManager && getScmModel) {
         const modelSubscriptions = new Map<string, { dispose: () => void }>();
 
-        const handleRepoSnapshot = async (repo: JjRepository, snapshot: ScmSnapshot): Promise<void> => {
+        const handleRepoSnapshot = async (repo: JjRepository, snapshot: ScmSnapshotUpdate): Promise<void> => {
             const rootPath = repo.rootUri.fsPath;
             scmRepositories = repoManager.repositories.map((r) => ({
                 workspaceRoot: r.rootUri.fsPath,
@@ -608,7 +608,7 @@ $effect(() => {
                     (uri) => repoManager.getRepositoryForUri(uri) === repo,
                     webHostEnv,
                 );
-                await cleaner.closeInvalidDiffEditors();
+                await cleaner.refreshDiffEditors({ committedWorkingCopy: snapshot.committedWorkingCopy });
             }
             void tabDocManager.reloadOpenDocumentTabs();
         };
@@ -688,7 +688,7 @@ $effect(() => {
         currentRepoRoot = scmModel.repo.rootUri.fsPath;
         viewFs?.invalidateCache();
         editFs?.invalidateCache();
-        await diffTabCleaner?.closeInvalidDiffEditors();
+        await diffTabCleaner?.refreshDiffEditors({ committedWorkingCopy: snapshot.committedWorkingCopy });
         void tabDocManager.reloadOpenDocumentTabs();
     });
     if (scmModel.snapshot && scmModel.snapshot !== currentSnapshot) {
@@ -894,6 +894,8 @@ onMount(() => {
                             originalUri: t.view.leftUri,
                             modifiedUri: t.view.rightUri,
                             label: t.title,
+                            isDirty: t.isDirty,
+                            replace: async (state) => tabDocManager.replaceDiffTab(tabId, state),
                             close: async () => {
                                 tabDocManager.closeTabById(tabId);
                             },

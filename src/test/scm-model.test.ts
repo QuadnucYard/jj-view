@@ -3,11 +3,12 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import { execFileSync } from 'node:child_process';
 import * as path from 'node:path';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { CodeForgeRegistry } from '../core/code-forge-registry';
 import { JjRepositoryManager } from '../core/jj-repository-manager';
-import { ScmModel, type ScmSnapshot } from '../core/scm-model';
+import { ScmModel, type ScmSnapshot, type ScmSnapshotUpdate } from '../core/scm-model';
 import { Uri } from '../core/uri-utils';
 import { FakeHostEnvironment } from './fake-host-environment';
 import { buildGraph, TestRepo } from './test-repo';
@@ -60,6 +61,30 @@ describe('ScmModel Domain Unit Tests', () => {
         expect(lastSnapshot.workingCopyChanges.length).toBeGreaterThanOrEqual(1);
         expect(lastSnapshot.workingCopyChanges.some((c) => c.path.includes('test.txt'))).toBe(true);
         expect(lastSnapshot.workingCopyCount).toBeGreaterThanOrEqual(1);
+    });
+
+    test('reports only committed files once when ancestors are hidden', async () => {
+        await scmModel.repo.watcher.dispose();
+        await scmModel.repo.activeRefresh;
+        await scmModel.repo.host.config.update?.('maxMutableAncestors', 0);
+        testRepo.writeFile('first.txt', 'committed');
+        testRepo.writeFile('second.txt', 'still working');
+        await scmModel.refresh({ forceSnapshot: true });
+        const changeId = testRepo.getWorkingCopyId();
+        const updates: ScmSnapshotUpdate[] = [];
+        scmModel.onDidChangeSnapshot((update) => {
+            updates.push(update);
+        });
+
+        execFileSync('jj', ['commit', '-m', 'First file', 'first.txt'], { cwd: testRepo.path, stdio: 'pipe' });
+        await scmModel.refresh({ forceSnapshot: true });
+        expect(updates[0].ancestors).toEqual([]);
+        expect(updates[0].committedWorkingCopy?.change_id).toBe(changeId);
+        expect(updates[0].committedWorkingCopy?.changes?.map((c) => c.path)).toEqual(['first.txt']);
+        expect(updates[0].workingCopyChanges.map((c) => c.path)).toEqual(['second.txt']);
+        expect(scmModel.snapshot).not.toHaveProperty('committedWorkingCopy');
+        await scmModel.refresh({ forceSnapshot: true });
+        expect(updates[1].committedWorkingCopy).toBeUndefined();
     });
 
     test('detects mutable ancestors and builds ancestor entries', async () => {

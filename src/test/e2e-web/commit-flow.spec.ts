@@ -6,6 +6,39 @@
 import { expect, test, waitForScmReady } from './standalone-fixture';
 
 test.describe('Standalone Web Commit Flow', () => {
+    test('keeps the committed revision in the working copy diff tab', async ({ page, server, testRepo }) => {
+        testRepo.writeFile('file.txt', 'base content\n');
+        testRepo.describe('base');
+        testRepo.new();
+        testRepo.writeFile('file.txt', 'committed content\n');
+        const changeId = testRepo.getWorkingCopyId();
+
+        await page.goto(server.serverUrl);
+        await waitForScmReady(page);
+        const workingFile = page.getByTestId('scm-group-working-copy').getByTestId('scm-resource-item');
+        await workingFile.dblclick();
+        const diff = page.getByTestId('pierre-diff-viewer');
+        await expect(diff).toContainText('base content');
+        await page.getByTestId('scm-input-textarea').fill('Commit working copy');
+        await page.getByTestId('scm-title-action-jj-view.commit').click();
+
+        const tab = page.getByTestId('tab-bar-container').getByRole('tab');
+        await expect(tab).toHaveCount(1);
+        await expect(tab).toContainText(changeId);
+        await expect(tab).not.toHaveClass(/preview/);
+        await expect(diff).toContainText('base content');
+        await expect(diff).toContainText('committed content');
+
+        testRepo.writeFile('file.txt', 'next edit\n');
+        await workingFile.click();
+        await expect(tab).toHaveCount(2);
+        await expect(diff).toContainText('next edit');
+        await tab.filter({ hasText: changeId }).click();
+        await expect(diff).toContainText('base content');
+        await expect(diff).toContainText('committed content');
+        await expect(diff).not.toContainText('next edit');
+    });
+
     test('should commit working copy changes with message when clicking Commit button', async ({
         page,
         server,

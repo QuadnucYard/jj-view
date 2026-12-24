@@ -36,6 +36,7 @@ import type {
 import type { HostSystem } from '../core/host/host-system';
 import { NodeHostSystem } from '../core/host/node-host-system';
 import { t } from '../core/l10n';
+import { formatScmDiffTitle, type JjResourceState } from '../core/scm-resource-state';
 import {
     createCommitDetailsUri,
     getFsPathFromUri,
@@ -50,7 +51,7 @@ import type { LoggerChannel } from '../utils/output-channel';
 import { getJjViewConfig } from './config-utils';
 import { openFileWithSync } from './open-sync';
 import { getActiveDocumentUriFromWindow, getUriFromTab } from './payloads/payload-helpers';
-import { createWorkspaceEditorPathResolver } from './workspace-editor-path';
+import { createWorkspaceEditorPathResolver, getWorkspaceRelativeEditorPath } from './workspace-editor-path';
 
 export class VsCodeHostUi implements HostUi {
     async showInputBox(options?: {
@@ -668,17 +669,40 @@ export class VsCodeHostDocuments implements HostDocuments, HostDisposable {
         if (!tabGroups) {
             return [];
         }
+        // vscode.diff selects the opened editor in its group. Replace the visible one last.
         return tabGroups
             .flatMap((group) => group.tabs)
             .filter(
                 (tab): tab is vscode.Tab & { input: vscode.TabInputTextDiff } =>
                     tab.input instanceof vscode.TabInputTextDiff,
             )
+            .sort((a, b) => Number(a.isActive) - Number(b.isActive))
             .map((tab) => ({
                 originalUri: tab.input.original,
                 modifiedUri: tab.input.modified,
                 isDirty: tab.isDirty,
                 label: tab.label,
+                replace: async (state: JjResourceState) => {
+                    if (!state.leftUri || !state.rightUri) {
+                        return;
+                    }
+                    const resolve = await createWorkspaceEditorPathResolver();
+                    if (tab.isDirty || !tab.group.tabs.includes(tab)) {
+                        return;
+                    }
+                    const right = resolve(state.rightUri);
+                    const workspacePath = getWorkspaceRelativeEditorPath(right);
+                    const title = workspacePath ? formatScmDiffTitle(workspacePath, state.revision) : state.diffTitle;
+                    await vscode.commands.executeCommand('vscode.diff', resolve(state.leftUri), right, title, {
+                        viewColumn: tab.group.viewColumn,
+                        preview: tab.isPreview,
+                        preserveFocus: true,
+                    });
+                    // Opening a preview may already have replaced the live diff.
+                    if (!tab.isDirty && tab.group.tabs.includes(tab)) {
+                        await vscode.window.tabGroups.close(tab, true);
+                    }
+                },
                 close: async () => {
                     await vscode.window.tabGroups?.close(tab);
                 },

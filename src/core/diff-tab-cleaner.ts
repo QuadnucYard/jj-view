@@ -9,6 +9,8 @@ import type { LoggerChannel } from '../utils/output-channel';
 import type { HostDiffTab, HostEnvironment } from './host/host-environment';
 import type { JjService } from './jj-service';
 import type { JjStatusEntry } from './jj-types';
+import type { ScmSnapshotUpdate } from './scm-model';
+import { createJjResourceState } from './scm-resource-state';
 import {
     createDiffUris,
     fnv1aHash,
@@ -36,16 +38,22 @@ export class DiffTabCleaner {
     ) {}
 
     /**
-     * Coordinates collecting, checking, and closing invalid diff editor tabs.
+     * Move live file diffs to the committed change before retiring stale tabs.
      * A diff editor tab is considered invalid if it is displaying a revision or
      * change ID that is no longer valid (e.g., because the revision has been
      * squashed, abandoned, or no longer exists in the Jujutsu repository history),
      * or if a current working-copy change requires different diff URIs.
      */
-    public async closeInvalidDiffEditors(workingCopyChanges?: readonly JjStatusEntry[]): Promise<void> {
+    public async refreshDiffEditors({
+        workingCopyChanges,
+        committedWorkingCopy,
+    }: Partial<Pick<ScmSnapshotUpdate, 'workingCopyChanges' | 'committedWorkingCopy'>> = {}): Promise<void> {
         try {
             const diffTabs = this.host.documents.getOpenDiffTabs?.() ?? [];
-            if (workingCopyChanges?.length) {
+            if (!diffTabs.length) {
+                return;
+            }
+            if (workingCopyChanges?.length || committedWorkingCopy?.changes?.length) {
                 const root = this.jj.workspaceRoot;
                 const platform = this.jj.system.platform;
                 const relativePath = (uri: Uri) => getRepoRelativePath(uri, root, platform);
@@ -60,7 +68,7 @@ export class DiffTabCleaner {
                 const diffKey = (left: Uri, right: Uri) => JSON.stringify([sideKey(left), sideKey(right)]);
                 const affectedPaths = new Set<string>();
                 const expected = new Set<string>();
-                for (const entry of workingCopyChanges) {
+                for (const entry of workingCopyChanges ?? []) {
                     const { leftUri, rightUri } = createDiffUris(entry, '@', root, { platform });
                     affectedPaths.add(relativePath(rightUri));
                     if (entry.status === 'renamed') {
@@ -68,17 +76,35 @@ export class DiffTabCleaner {
                     }
                     expected.add(diffKey(leftUri, rightUri));
                 }
-                // A file can leave the SCM list while its live diff is still valid, such as after committing.
+                const committed = new Map<string, JjStatusEntry>();
+                for (const entry of committedWorkingCopy?.changes ?? []) {
+                    const { leftUri, rightUri } = createDiffUris(entry, '@', root, { platform });
+                    committed.set(diffKey(leftUri, rightUri), entry);
+                }
                 for (const tab of diffTabs) {
                     if (
-                        !tab.isDirty &&
-                        tab.originalUri.scheme === 'jj-view' &&
-                        this.belongsToRepo(tab.originalUri) &&
-                        getUriParams(tab.originalUri).get('side') === 'left' &&
-                        getRevisionFromUri(tab.originalUri) === '@' &&
-                        affectedPaths.has(relativePath(tab.modifiedUri)) &&
-                        !expected.has(diffKey(tab.originalUri, tab.modifiedUri))
+                        tab.isDirty ||
+                        tab.originalUri.scheme !== 'jj-view' ||
+                        !this.belongsToRepo(tab.originalUri) ||
+                        getUriParams(tab.originalUri).get('side') !== 'left' ||
+                        getRevisionFromUri(tab.originalUri) !== '@'
                     ) {
+                        continue;
+                    }
+                    const key = diffKey(tab.originalUri, tab.modifiedUri);
+                    const entry = committed.get(key);
+                    if (entry && committedWorkingCopy && tab.replace) {
+                        const mutable = !committedWorkingCopy.is_immutable;
+                        await tab.replace(
+                            createJjResourceState(entry, committedWorkingCopy.change_id, root, {
+                                editable: mutable && this.host.config.get('editableMutableDiffs', true),
+                                mutableCommit: mutable,
+                                platform,
+                            }),
+                        );
+                        continue;
+                    }
+                    if (affectedPaths.has(relativePath(tab.modifiedUri)) && !expected.has(key)) {
                         await tab.close();
                     }
                 }

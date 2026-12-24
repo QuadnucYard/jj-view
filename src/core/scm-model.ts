@@ -39,6 +39,11 @@ export interface ScmSnapshot {
     reason?: string;
 }
 
+export interface ScmSnapshotUpdate extends ScmSnapshot {
+    /** Only present on the refresh where the previous working copy became the new parent. */
+    committedWorkingCopy?: JjLogEntry;
+}
+
 export class ScmModel implements Disposable {
     private _disposed = false;
     private disposables: Disposable[] = [];
@@ -51,8 +56,8 @@ export class ScmModel implements Disposable {
     private _hasChild = false;
     private _currentEntry: JjLogEntry | undefined;
 
-    private readonly _onDidChangeSnapshot = new AsyncEventEmitter<ScmSnapshot>();
-    public readonly onDidChangeSnapshot: AsyncEvent<ScmSnapshot> = this._onDidChangeSnapshot.event;
+    private readonly _onDidChangeSnapshot = new AsyncEventEmitter<ScmSnapshotUpdate>();
+    public readonly onDidChangeSnapshot: AsyncEvent<ScmSnapshotUpdate> = this._onDidChangeSnapshot.event;
 
     private readonly _onDidChangeStatus = new AsyncEventEmitter<void>();
     public readonly onDidChangeStatus: AsyncEvent<void> = this._onDidChangeStatus.event;
@@ -189,7 +194,8 @@ export class ScmModel implements Disposable {
         try {
             const maxMutableAncestors = targetRepo.host.config.get<number>('maxMutableAncestors', 10) ?? 10;
             const minChangeIdLength = targetRepo.host.config.get<number>('minChangeIdLength', 1) ?? 1;
-            const limit = maxMutableAncestors + 1;
+            // Include the actual committed files even when the SCM hides ancestors.
+            const limit = Math.max(2, maxMutableAncestors + 1);
 
             const bulkLogPromise = jj.getLog({
                 revision: `(::@ & mutable()) | parents(roots(::@ & mutable()))`,
@@ -208,6 +214,7 @@ export class ScmModel implements Disposable {
             }
 
             const currentEntry = workingCopyEntries[0] || bulkLog.find((e) => e.is_current_working_copy) || bulkLog[0];
+            const previousEntry = this._currentEntry;
             this._currentEntry = currentEntry;
             const bulkLogMap = new Map<string, JjLogEntry>(bulkLog.map((entry) => [entry.commit_id, entry]));
             if (currentEntry) {
@@ -225,6 +232,11 @@ export class ScmModel implements Disposable {
             );
 
             const workingCopyChanges = currentEntry?.changes || [];
+            // A commit can rewrite the commit ID (e.g. when setting the description).
+            // Match by change ID, including commits made outside the extension.
+            const parent = currentEntry?.parents.length === 1 ? currentEntry.parents[0] : undefined;
+            const committedWorkingCopy =
+                parent && parent.change_id === previousEntry?.change_id ? bulkLogMap.get(parent.commit_id) : undefined;
             this._workingCopyStatuses = this.buildWorkingCopyStatusMap(workingCopyChanges, conflictedPaths);
 
             this._snapshot = {
@@ -242,7 +254,10 @@ export class ScmModel implements Disposable {
                 reason: event.reason,
             };
 
-            await this._onDidChangeSnapshot.fire(this._snapshot);
+            // Re-rendering a cached snapshot must not retarget newly opened tabs.
+            await this._onDidChangeSnapshot.fire(
+                committedWorkingCopy ? { ...this._snapshot, committedWorkingCopy } : this._snapshot,
+            );
         } catch (e: unknown) {
             this.outputChannel.error(`[${this.repo.rootUri.fsPath}] Error calculating SCM snapshot`, toError(e));
         } finally {

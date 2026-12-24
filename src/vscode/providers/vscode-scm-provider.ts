@@ -13,7 +13,7 @@ import type { JjRepositoryManager } from '../../core/jj-repository-manager';
 import type { JjService } from '../../core/jj-service';
 import type { JjStatusEntry } from '../../core/jj-types';
 import { t } from '../../core/l10n';
-import { ScmModel, type ScmSnapshot } from '../../core/scm-model';
+import { ScmModel, type ScmSnapshotUpdate } from '../../core/scm-model';
 import { createJjResourceState, formatScmDiffTitle, type JjResourceState } from '../../core/scm-resource-state';
 import { getRepoRelativePath, toAbsoluteEditorUri, Uri } from '../../core/uri-utils';
 import type { LoggerChannel } from '../../utils/output-channel';
@@ -196,7 +196,7 @@ export class VsCodeScmProvider implements vscode.Disposable {
         return this._sourceControl.inputBox.value;
     }
 
-    private async renderSnapshot(snapshot: ScmSnapshot): Promise<void> {
+    private async renderSnapshot(snapshot: ScmSnapshotUpdate): Promise<void> {
         if (this._disposed) {
             return;
         }
@@ -320,7 +320,7 @@ export class VsCodeScmProvider implements vscode.Disposable {
         this._sourceControl.quickDiffProvider = undefined;
         this._sourceControl.quickDiffProvider = this;
 
-        await this._diffTabCleaner.closeInvalidDiffEditors(snapshot.workingCopyChanges);
+        await this._diffTabCleaner.refreshDiffEditors(snapshot);
     }
 
     private toResourceState(

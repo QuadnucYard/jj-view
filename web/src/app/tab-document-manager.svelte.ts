@@ -505,6 +505,36 @@ export class TabDocumentManager {
         }
     }
 
+    // The snapshot reload will fetch both sides using the new revision.
+    replaceDiffTab(tabId: string, state: JjResourceState): void {
+        const tab = this.tabs.find((t) => t.id === tabId);
+        if (!tab || tab.isDirty || tab.view.type !== 'diff' || !state.diffTitle) {
+            return;
+        }
+        const view = {
+            ...tab.view,
+            leftUri: state.leftUri,
+            rightUri: state.rightUri,
+            title: state.diffTitle,
+            resourceState: state,
+            loaded: true,
+        };
+        const id = getTabId(view);
+        if (this.activeTabId === tabId) {
+            this.activeTabId = id;
+        }
+        if (this.tabs.some((t) => t.id === id)) {
+            if (!tab.preview) {
+                this.pinTab(id);
+            }
+            this.closeTabById(tabId);
+            return;
+        }
+        tab.id = id;
+        tab.title = view.title;
+        tab.view = view;
+    }
+
     async loadDiffContents(state: JjResourceState, options?: HostOpenOptions): Promise<void> {
         await this.loadDiffFromUris(
             state.leftUri,
