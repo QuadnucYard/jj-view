@@ -52,6 +52,7 @@ export class LogViewController implements Disposable {
     private _codeForgeRefreshPromise: Promise<void> | undefined;
     /** Set by a manual refresh so the next log refresh skips the fetch throttle. */
     private _bypassCodeForgeThrottle = false;
+    private _pendingForceCodeForgeDetect = false;
     private readonly _logger?: LoggerChannel;
     private readonly _receiver: WebviewRpcReceiver<LogViewToHostMessage, LogViewHostToWebviewMessage>;
     private readonly _refreshQueue: CoalescingQueue;
@@ -241,6 +242,7 @@ export class LogViewController implements Disposable {
         this._repositoryBookmarks = undefined;
         this._trunkBookmark = undefined;
         this._loadingRepository = !!repo;
+        this._pendingForceCodeForgeDetect = false;
         this._highlightedCommitId = undefined;
         this._updateSelectionContextKeys(this._selectedCommitIds);
         this.bindRepo(repo);
@@ -415,6 +417,9 @@ export class LogViewController implements Disposable {
                 return;
             }
 
+            if (bypassThrottle) {
+                targetRepo.jj.clearConfigCache();
+            }
             this._hasRepository = true;
             const start = performance.now();
             const [log, workspaceList, trunkResult, bookmarkList] = await Promise.allSettled([
@@ -510,7 +515,7 @@ export class LogViewController implements Disposable {
             return;
         }
 
-        this.refreshCodeForge().catch((e) => {
+        this.refreshCodeForge({ bypassThrottle }).catch((e) => {
             this._logger?.error('[LogViewController] Background refreshCodeForge failed', toError(e));
         });
     }
@@ -721,16 +726,20 @@ export class LogViewController implements Disposable {
 
     private _codeForgeFetchVersion = 0;
 
-    public async refreshCodeForge(): Promise<void> {
+    public async refreshCodeForge(options?: { bypassThrottle?: boolean }): Promise<void> {
         if (this._disposed || this._commits.length === 0) {
             return;
         }
-        if (this._codeForgeRefreshPromise) {
-            return this._codeForgeRefreshPromise;
-        }
+        const bypassThrottle = options?.bypassThrottle ?? true;
         const cf = this._repo?.codeForge;
         if (!cf) {
             return;
+        }
+        if (bypassThrottle && !cf.isEnabled) {
+            this._pendingForceCodeForgeDetect = true;
+        }
+        if (this._codeForgeRefreshPromise) {
+            return this._codeForgeRefreshPromise;
         }
 
         const promise = (async () => {
@@ -741,19 +750,30 @@ export class LogViewController implements Disposable {
                 !this._disposed &&
                 this._repo?.codeForge === cf &&
                 iterations < maxIterations &&
-                lastRunVersion !== this._codeForgeFetchVersion
+                (lastRunVersion !== this._codeForgeFetchVersion || (!cf.isEnabled && this._pendingForceCodeForgeDetect))
             ) {
                 iterations++;
+                const forceDetect = this._pendingForceCodeForgeDetect;
+                this._pendingForceCodeForgeDetect = false;
                 if (!cf.isEnabled) {
-                    await cf.detectActiveProvider(true);
-                    if (!cf.isEnabled || this._disposed || this._repo?.codeForge !== cf) {
+                    await cf.detectActiveProvider(forceDetect);
+                    if (this._disposed || this._repo?.codeForge !== cf) {
                         return;
                     }
+                    if (!cf.isEnabled) {
+                        if (this._pendingForceCodeForgeDetect) {
+                            continue;
+                        }
+                        return;
+                    }
+                } else {
+                    this._pendingForceCodeForgeDetect = false;
                 }
                 lastRunVersion = this._codeForgeFetchVersion;
                 await this._executeCodeForgeRefresh(cf);
             }
         })().finally(() => {
+            this._pendingForceCodeForgeDetect = false;
             if (this._codeForgeRefreshPromise === promise) {
                 this._codeForgeRefreshPromise = undefined;
             }

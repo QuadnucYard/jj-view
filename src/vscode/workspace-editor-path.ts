@@ -22,13 +22,15 @@ export function withEditorFilePath(uri: Uri, file: Uri): Uri {
     if (uri.path === file.path && uri.authority === file.authority) {
         return uri;
     }
-    let fragment = uri.fragment;
-    if (isJjScheme(uri)) {
-        const params = new URLSearchParams(fragment);
-        params.set('path', getUriParams(uri).get('path') ?? editorFileUri(uri).fsPath);
-        fragment = params.toString();
+    const displayPath = { path: file.path, authority: file.authority };
+    if (!isJjScheme(uri)) {
+        return uri.with(displayPath);
     }
-    return uri.with({ path: file.path, authority: file.authority, fragment });
+    const params = getUriParams(uri);
+    params.set('path', params.get('path') ?? editorFileUri(uri).fsPath);
+    return uri.query
+        ? uri.with({ ...displayPath, query: params.toString(), fragment: '' })
+        : uri.with({ ...displayPath, fragment: params.toString() });
 }
 
 export async function createWorkspaceEditorPathResolver(): Promise<(uri: Uri) => Uri> {

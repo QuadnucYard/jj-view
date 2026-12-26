@@ -45,9 +45,19 @@ export const PACKAGE_SETTINGS: readonly SettingDefinition[] = [
         title: 'Read Timeout Seconds',
         description: 'Timeout in seconds for read operations executed by the jj service.',
         descriptionKey: 'config.readTimeoutSeconds.description',
-        category: 'General',
+        category: 'Performance',
         type: 'number',
         default: 120,
+        minimum: 1,
+    },
+    {
+        key: 'mutationTimeoutSeconds',
+        title: 'Mutation Timeout Seconds',
+        description: 'Timeout in seconds for write/mutation operations executed by the jj service.',
+        descriptionKey: 'config.mutationTimeoutSeconds.description',
+        category: 'Performance',
+        type: 'number',
+        default: 60,
         minimum: 1,
     },
     {
@@ -229,6 +239,16 @@ export const PACKAGE_SETTINGS: readonly SettingDefinition[] = [
         type: 'number',
         default: 10,
         minimum: 0,
+    },
+    {
+        key: 'scm.ancestorsRevset',
+        title: 'Scm Ancestors Revset',
+        description:
+            "Optional Jujutsu revset controlling which ancestor commits are displayed in the SCM view (intersected with ancestors(@) and capped by jj-view.maxMutableAncestors). Leave empty for the default mutable-ancestors view, set to 'revsets.log' to reuse your jj revsets.log configuration, or specify any custom revset (e.g. 'fork_point(@ | trunk())::@'). Matched immutable ancestors are shown read-only.",
+        descriptionKey: 'config.scm.ancestorsRevset.description',
+        category: 'General',
+        type: 'string',
+        default: '',
     },
     {
         key: 'logTheme',

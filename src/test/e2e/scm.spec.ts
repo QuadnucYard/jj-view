@@ -943,7 +943,10 @@ test.describe('SCM Pane E2E', () => {
 
         const workspacePath =
             process.platform === 'win32' ? repo.path.replace(/^[A-Z]:/, (drive) => drive.toLowerCase()) : repo.path;
-        const { page } = await vscode.openWorkspace({ path: workspacePath }, { 'jj-view.openDiffOnClick': true });
+        const { page } = await vscode.openWorkspace(
+            { path: workspacePath },
+            { 'git.enabled': false, 'jj-view.openDiffOnClick': true },
+        );
         await openScmDiff(page, file, /Working Copy/);
         const changeId = repo.getWorkingCopyId();
         const tab = await waitForTab(page, file);

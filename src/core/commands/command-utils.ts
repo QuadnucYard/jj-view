@@ -348,6 +348,11 @@ export function isParentResourceGroup(arg: unknown): arg is ScmResourceGroup {
     return isSourceControlResourceGroup(arg) && arg.id.startsWith('ancestor-');
 }
 
+export function ancestorGroupIndex(id: string): number | undefined {
+    const match = /^ancestor-(?:immutable-)?(\d+)$/.exec(id);
+    return match ? Number(match[1]) : undefined;
+}
+
 export function extractRevision(args: unknown[]): string | undefined {
     const revisions = extractRevisions(args);
     if (revisions.length > 0) {
@@ -372,9 +377,8 @@ export function resolveRevisionFromArgsOrScm(args: unknown[], ancestors?: readon
 
     const parentGroup = args.find(isParentResourceGroup);
     if (parentGroup) {
-        const rawIndex = parentGroup.id.slice('ancestor-'.length);
-        const index = /^\d+$/.test(rawIndex) ? Number.parseInt(rawIndex, 10) : -1;
-        const ancestor = index >= 0 ? ancestors?.[index] : undefined;
+        const index = ancestorGroupIndex(parentGroup.id);
+        const ancestor = index !== undefined ? ancestors?.[index] : undefined;
         if (!ancestor) {
             throw new Error(t('Could not resolve revision for resource group {0}', parentGroup.id));
         }

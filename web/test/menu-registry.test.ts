@@ -31,6 +31,14 @@ describe('Native SCM folder menus', () => {
         ]);
     });
 
+    it('keeps immutable ancestor folders read-only', () => {
+        const context = new ContextKeyService(undefined, {
+            scmProvider: 'jj-/repo',
+            scmResourceGroup: 'ancestor-immutable-0',
+        });
+        expect(registry.getInlineActions('scm/resourceFolder/context', context)).toEqual([]);
+    });
+
     it('offers only restore for conflict folders and no actions for other providers', () => {
         const conflictContext = new ContextKeyService(undefined, {
             scmProvider: 'jj-/repo',

@@ -61,7 +61,37 @@ export class TabDocumentManager {
     private readonly commitDetailsRecency = new Set<string>();
     activeTabSelection = $state<{ startLine: number; endLine: number }[] | undefined>(undefined);
     commitDetailsSessions = new SvelteMap<string, CommitDetailsSession>();
-    documentReloadGeneration = 0;
+    private nextRefreshGeneration = 0;
+    private readonly tabRefreshGenerations = new Map<string, number>();
+
+    private async readDiffSides(
+        leftUri?: Uri,
+        rightUri?: Uri,
+    ): Promise<
+        { ok: true; leftText: string; rightText: string } | { ok: false; side: 'left' | 'right'; err: unknown }
+    > {
+        const [leftResult, rightResult] = await Promise.allSettled([
+            this.resolveUriContent(leftUri),
+            this.resolveUriContent(rightUri),
+        ]);
+        if (rightResult.status === 'rejected') {
+            return { ok: false, side: 'right', err: rightResult.reason };
+        }
+        if (leftResult.status === 'rejected') {
+            return { ok: false, side: 'left', err: leftResult.reason };
+        }
+        return { ok: true, leftText: leftResult.value, rightText: rightResult.value };
+    }
+
+    private bumpTabRefreshGeneration(tabId: string): number {
+        const next = ++this.nextRefreshGeneration;
+        this.tabRefreshGenerations.set(tabId, next);
+        return next;
+    }
+
+    private isCurrentTabRefreshGeneration(tabId: string, generation: number): boolean {
+        return this.tabRefreshGenerations.get(tabId) === generation;
+    }
 
     constructor(readonly deps: TabDocumentManagerDeps) {}
 
@@ -175,12 +205,18 @@ export class TabDocumentManager {
             this.activeTabId = tabId;
             const existingTab = this.tabs[existingIndex];
             if (existingTab && view.type === 'diff' && existingTab.view.type === 'diff') {
-                if (!existingTab.isDirty) {
-                    if (view.originalContent) {
+                if (!existingTab.isDirty && view.loaded !== false) {
+                    if (view.originalContent !== undefined || view.modifiedContent !== undefined) {
+                        this.bumpTabRefreshGeneration(tabId);
+                    }
+                    if (view.originalContent !== undefined) {
                         existingTab.view.originalContent = view.originalContent;
                     }
-                    if (view.modifiedContent) {
+                    if (view.modifiedContent !== undefined) {
                         existingTab.view.modifiedContent = view.modifiedContent;
+                    }
+                    if (view.loaded === true) {
+                        existingTab.view.loaded = true;
                     }
                 }
             }
@@ -284,6 +320,7 @@ export class TabDocumentManager {
     }
 
     private disposeCommitDetailsSession(tabId: string): void {
+        this.tabRefreshGenerations.delete(tabId);
         this.commitDetailsRecency.delete(tabId);
         const session = this.commitDetailsSessions.get(tabId);
         if (session) {
@@ -336,6 +373,11 @@ export class TabDocumentManager {
                 this.disposeCommitDetailsSession(tab.id);
             }
         }
+        for (const id of Array.from(this.tabRefreshGenerations.keys())) {
+            if (id !== targetTabId) {
+                this.tabRefreshGenerations.delete(id);
+            }
+        }
         this.tabs = this.tabs.filter((t) => t.id === targetTabId);
         this.activeTabId = targetTabId;
     }
@@ -357,6 +399,7 @@ export class TabDocumentManager {
 
     closeAllTabs(): void {
         this.disposeCommitDetailsSessions();
+        this.tabRefreshGenerations.clear();
         this.tabs = [];
         this.activeTabId = undefined;
     }
@@ -464,6 +507,41 @@ export class TabDocumentManager {
             if (options?.preview === false && existingTab.preview) {
                 existingTab.preview = false;
             }
+            if (resourceState) {
+                existingTab.view.resourceState = resourceState;
+            }
+            if (existingTab.isDirty || rightUri?.scheme !== 'file') {
+                return;
+            }
+            const refreshGen = this.bumpTabRefreshGeneration(tabId);
+            const startEditVersion = existingTab.editVersion ?? 0;
+            const readResult = await this.readDiffSides(leftUri, rightUri);
+            if (!this.isCurrentTabRefreshGeneration(tabId, refreshGen)) {
+                return;
+            }
+            const targetTab = this.tabs.find((t) => t.id === tabId);
+            if (!targetTab || targetTab.view.type !== 'diff') {
+                return;
+            }
+            if (!readResult.ok) {
+                if (readResult.side === 'right' && !targetTab.isDirty && this.isFileNotFoundError(readResult.err)) {
+                    this.closeTabById(tabId);
+                } else {
+                    console.error('Failed to refresh diff tab on reactivation:', readResult.err);
+                }
+                return;
+            }
+            if (targetTab.view.originalContent !== readResult.leftText) {
+                targetTab.view.originalContent = readResult.leftText;
+            }
+            if (
+                !targetTab.isDirty &&
+                (targetTab.editVersion ?? 0) === startEditVersion &&
+                targetTab.view.modifiedContent !== readResult.rightText
+            ) {
+                targetTab.view.modifiedContent = readResult.rightText;
+            }
+            targetTab.view.loaded = true;
             return;
         }
 
@@ -481,15 +559,22 @@ export class TabDocumentManager {
             options,
         );
 
+        const initialTab = this.tabs.find((t) => t.id === tabId);
+        const startEditVersion = initialTab?.editVersion ?? 0;
+        const loadGen = this.bumpTabRefreshGeneration(tabId);
+
         try {
             const [leftText, rightText] = await Promise.all([
                 this.resolveUriContent(leftUri),
                 this.resolveUriContent(rightUri),
             ]);
+            if (!this.isCurrentTabRefreshGeneration(tabId, loadGen)) {
+                return;
+            }
             const targetTab = this.tabs.find((t) => t.id === tabId);
             if (targetTab && targetTab.view.type === 'diff') {
                 targetTab.view.originalContent = leftText;
-                if (!targetTab.isDirty) {
+                if (!targetTab.isDirty && (targetTab.editVersion ?? 0) === startEditVersion) {
                     targetTab.view.modifiedContent = rightText;
                 }
                 targetTab.view.loaded = true;
@@ -530,6 +615,7 @@ export class TabDocumentManager {
             this.closeTabById(tabId);
             return;
         }
+        this.tabRefreshGenerations.delete(tabId);
         tab.id = id;
         tab.title = view.title;
         tab.view = view;
@@ -561,45 +647,45 @@ export class TabDocumentManager {
     }
 
     async reloadOpenDocumentTabs(): Promise<void> {
-        const generation = ++this.documentReloadGeneration;
         const reloads: Promise<void>[] = [];
         for (const tab of this.tabs) {
             const tabId = tab.id;
             if (tab.view.type === 'diff' && tab.view.loaded) {
                 const { leftUri, rightUri } = tab.view;
+                const refreshGen = this.bumpTabRefreshGeneration(tabId);
+                const startEditVersion = tab.editVersion ?? 0;
                 reloads.push(
                     (async () => {
-                        try {
-                            const [leftText, rightText] = await Promise.all([
-                                this.resolveUriContent(leftUri),
-                                this.resolveUriContent(rightUri),
-                            ]);
-                            if (generation !== this.documentReloadGeneration) {
-                                return;
-                            }
-                            const target = this.tabs.find((t) => t.id === tabId);
-                            if (!target || target.view.type !== 'diff') {
-                                return;
-                            }
-                            if (target.view.originalContent !== leftText) {
-                                target.view.originalContent = leftText;
-                            }
-                            if (!target.isDirty && target.view.modifiedContent !== rightText) {
-                                target.view.modifiedContent = rightText;
-                            }
-                        } catch (err) {
-                            const target = this.tabs.find((t) => t.id === tabId);
+                        const readResult = await this.readDiffSides(leftUri, rightUri);
+                        if (!this.isCurrentTabRefreshGeneration(tabId, refreshGen)) {
+                            return;
+                        }
+                        const target = this.tabs.find((t) => t.id === tabId);
+                        if (!target || target.view.type !== 'diff') {
+                            return;
+                        }
+                        if (!readResult.ok) {
                             if (
-                                generation === this.documentReloadGeneration &&
-                                target &&
+                                readResult.side === 'right' &&
                                 !target.isDirty &&
                                 rightUri?.scheme === 'file' &&
-                                this.isFileNotFoundError(err)
+                                this.isFileNotFoundError(readResult.err)
                             ) {
                                 this.closeTabById(tabId);
                             } else {
-                                console.error(`Failed to reload diff tab ${tabId}:`, err);
+                                console.error(`Failed to reload diff tab ${tabId}:`, readResult.err);
                             }
+                            return;
+                        }
+                        if (target.view.originalContent !== readResult.leftText) {
+                            target.view.originalContent = readResult.leftText;
+                        }
+                        if (
+                            !target.isDirty &&
+                            (target.editVersion ?? 0) === startEditVersion &&
+                            target.view.modifiedContent !== readResult.rightText
+                        ) {
+                            target.view.modifiedContent = readResult.rightText;
                         }
                     })(),
                 );
@@ -607,11 +693,13 @@ export class TabDocumentManager {
             }
             if (tab.view.type === 'file' && !tab.isDirty) {
                 const { uri } = tab.view;
+                const refreshGen = this.bumpTabRefreshGeneration(tabId);
+                const startEditVersion = tab.editVersion ?? 0;
                 reloads.push(
                     (async () => {
                         try {
                             const content = await this.resolveUriContent(uri);
-                            if (generation !== this.documentReloadGeneration) {
+                            if (!this.isCurrentTabRefreshGeneration(tabId, refreshGen)) {
                                 return;
                             }
                             const target = this.tabs.find((t) => t.id === tabId);
@@ -619,20 +707,18 @@ export class TabDocumentManager {
                                 !target ||
                                 target.view.type !== 'file' ||
                                 target.isDirty ||
+                                (target.editVersion ?? 0) !== startEditVersion ||
                                 target.view.content === content
                             ) {
                                 return;
                             }
                             target.view.content = content;
                         } catch (err) {
+                            if (!this.isCurrentTabRefreshGeneration(tabId, refreshGen)) {
+                                return;
+                            }
                             const target = this.tabs.find((t) => t.id === tabId);
-                            if (
-                                generation === this.documentReloadGeneration &&
-                                target &&
-                                !target.isDirty &&
-                                uri.scheme === 'file' &&
-                                this.isFileNotFoundError(err)
-                            ) {
+                            if (target && !target.isDirty && uri.scheme === 'file' && this.isFileNotFoundError(err)) {
                                 this.closeTabById(tabId);
                             } else {
                                 console.error(`Failed to reload file tab ${tabId}:`, err);
@@ -644,6 +730,7 @@ export class TabDocumentManager {
             }
             if (tab.view.type === 'multi-diff') {
                 const files = tab.view.files;
+                const refreshGen = this.bumpTabRefreshGeneration(tabId);
                 reloads.push(
                     (async () => {
                         try {
@@ -656,7 +743,7 @@ export class TabDocumentManager {
                                     return { originalContent, modifiedContent };
                                 }),
                             );
-                            if (generation !== this.documentReloadGeneration) {
+                            if (!this.isCurrentTabRefreshGeneration(tabId, refreshGen)) {
                                 return;
                             }
                             const target = this.tabs.find((t) => t.id === tabId);
@@ -700,6 +787,7 @@ export class TabDocumentManager {
             if (change) {
                 matchingState = createJjResourceState(change, '@', wsRoot, {
                     squashable: snap?.parentMutable ?? false,
+                    canSquashIntoAncestor: snap?.canSquashIntoAncestor,
                     multipleAncestors: (snap?.ancestors.length ?? 0) > 1,
                     openDiffOnClick: true,
                     hasChild: snap?.hasChild ?? false,
@@ -727,17 +815,50 @@ export class TabDocumentManager {
             options,
         );
 
+        const tabId = getTabId({ type: 'file', uri, title: fileName });
+        const initialTab = this.tabs.find((t) => t.id === tabId);
+        const startEditVersion = initialTab?.editVersion ?? 0;
+        const loadGen = this.bumpTabRefreshGeneration(tabId);
+
         try {
             const content = await this.resolveUriContent(uri);
-            const tabId = getTabId({ type: 'file', uri, title: fileName });
+            if (!this.isCurrentTabRefreshGeneration(tabId, loadGen)) {
+                return;
+            }
             const targetTab = this.tabs.find((t) => t.id === tabId);
             if (targetTab && targetTab.view.type === 'file') {
-                if (!targetTab.isDirty) {
+                if (!targetTab.isDirty && (targetTab.editVersion ?? 0) === startEditVersion) {
                     targetTab.view.content = content;
                 }
             }
         } catch (err) {
             console.error('Failed to load file contents for file viewer:', err);
+        }
+    }
+
+    setTabDirty(tabId: string, dirty: boolean): void {
+        const tab = this.tabs.find((t) => t.id === tabId);
+        if (!tab) {
+            return;
+        }
+        tab.isDirty = dirty;
+        if (dirty) {
+            tab.preview = false;
+        }
+    }
+
+    updateTabContent(tabId: string, content: string): void {
+        const tab = this.tabs.find((t) => t.id === tabId);
+        if (!tab) {
+            return;
+        }
+        tab.editVersion = (tab.editVersion ?? 0) + 1;
+        if (tab.view.type === 'diff') {
+            tab.view.modifiedContent = content;
+        } else if (tab.view.type === 'file') {
+            tab.view.content = content;
+        } else if (tab.view.type === 'merge') {
+            tab.view.resolvedContent = content;
         }
     }
 
@@ -748,30 +869,36 @@ export class TabDocumentManager {
         refreshReason: string,
         syncViewContent = false,
     ): Promise<void> {
+        const savedEditVersion = tab.editVersion ?? 0;
         if (targetUri.scheme === 'jj-edit' && this.deps.fsEditService) {
             await this.deps.fsEditService.writeFile(targetUri, new TextEncoder().encode(content));
         } else if (this.deps.remoteHostSystem) {
             await this.deps.remoteHostSystem.fs.writeTextFile(targetUri.fsPath, content);
         }
-        if (syncViewContent) {
-            if (tab.view.type === 'diff') {
-                tab.view.modifiedContent = content;
-            } else if (tab.view.type === 'file') {
-                tab.view.content = content;
-            } else if (tab.view.type === 'merge') {
-                tab.view.resolvedContent = content;
+        if ((tab.editVersion ?? 0) === savedEditVersion) {
+            if (syncViewContent) {
+                if (tab.view.type === 'diff') {
+                    tab.view.modifiedContent = content;
+                } else if (tab.view.type === 'file') {
+                    tab.view.content = content;
+                } else if (tab.view.type === 'merge') {
+                    tab.view.resolvedContent = content;
+                }
             }
+            tab.isDirty = false;
         }
-        tab.isDirty = false;
         this.deps.webHostEnv?.documents.notifyDidSaveDocument(targetUri);
         const targetScm = this.deps.resolveScmModelForUri(targetUri);
         if (targetScm) {
-            await targetScm.refresh({ reason: refreshReason });
+            await targetScm.refresh({
+                reason: refreshReason,
+                forceSnapshot: targetUri.scheme === 'file',
+            });
         }
     }
 
-    async handleSaveFile(newContent: string): Promise<void> {
-        const tab = this.activeTab;
+    async handleSaveFile(newContent: string, tabId?: string): Promise<void> {
+        const tab = tabId ? this.tabs.find((t) => t.id === tabId) : this.activeTab;
         if (!tab) {
             return;
         }
@@ -814,8 +941,8 @@ export class TabDocumentManager {
         }
     }
 
-    async handleDiscardFile(): Promise<void> {
-        const tab = this.activeTab;
+    async handleDiscardFile(tabId?: string): Promise<void> {
+        const tab = tabId ? this.tabs.find((t) => t.id === tabId) : this.activeTab;
         if (!tab) {
             return;
         }
@@ -845,8 +972,8 @@ export class TabDocumentManager {
         }
     }
 
-    async handleResolveConflict(): Promise<void> {
-        const tab = this.activeTab;
+    async handleResolveConflict(tabId?: string): Promise<void> {
+        const tab = tabId ? this.tabs.find((t) => t.id === tabId) : this.activeTab;
         if (!tab || tab.view.type !== 'diff' || !tab.view.resourceState) {
             return;
         }
@@ -926,15 +1053,18 @@ export class TabDocumentManager {
         }
     }
 
-    async handleCompleteMerge(resolvedContent: string): Promise<void> {
-        const tab = this.activeTab;
+    async handleCompleteMerge(resolvedContent: string, tabId?: string): Promise<void> {
+        const tab = tabId ? this.tabs.find((t) => t.id === tabId) : this.activeTab;
         if (!tab || tab.view.type !== 'merge') {
             return;
         }
         const targetUri = tab.view.uri;
         const closingTabId = tab.id;
+        const startEditVersion = tab.editVersion ?? 0;
         await this.persistTabContentAndNotify(tab, targetUri, resolvedContent, 'complete-merge');
-        this.closeTabById(closingTabId);
+        if ((tab.editVersion ?? 0) === startEditVersion) {
+            this.closeTabById(closingTabId);
+        }
     }
 
     syncCommitDetailsSessions(): void {

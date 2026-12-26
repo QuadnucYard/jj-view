@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -44,28 +45,58 @@ func TestExecFileInScratchDirCreatesDirsAndSubstitutesTokens(t *testing.T) {
 	}
 }
 
-func TestExecFileInScratchDirSubstitutesHelperScript(t *testing.T) {
+func TestExecFileInScratchDirSubstitutesHelperTokens(t *testing.T) {
 	if orig, ok := os.LookupEnv("GIT_EDITOR"); ok {
 		os.Unsetenv("GIT_EDITOR")
 		t.Cleanup(func() { os.Setenv("GIT_EDITOR", orig) })
 	}
 	srv, _ := setupTestServer(t)
 
-	// `git var GIT_EDITOR` echoes core.editor, which lets us observe the substituted path.
+	// `git var GIT_EDITOR` echoes core.editor, letting us observe substituted tokens.
 	res := postRPC(t, srv, 1, "process.execFileInScratchDir", map[string]any{
 		"file":          "git",
-		"args":          []string{"-c", "core.editor={{helperScript}}", "var", "GIT_EDITOR"},
+		"args":          []string{"-c", "core.editor={{helperExecutable}} {{helperArgsToml}}", "var", "GIT_EDITOR"},
 		"scratchPrefix": "scratch-test-",
 		"subdirs":       []string{},
-		"helperScript":  "batch-diff",
+		"helper":        "batch-diff",
+	})
+	if res.Error != nil {
+		t.Fatalf("unexpected error: %+v", res.Error)
+	}
+	out := res.Result.(map[string]any)
+	stdout := strings.TrimSpace(out["stdout"].(string))
+	if strings.Contains(stdout, "{{helperExecutable}}") || strings.Contains(stdout, "{{helperArgsToml}}") {
+		t.Fatalf("expected helper tokens to be substituted, got %q", stdout)
+	}
+	const expectedArgs = `"__helper", "batch-diff"`
+	idx := strings.Index(stdout, expectedArgs)
+	if idx <= 0 || strings.TrimSpace(stdout[:idx]) == "" {
+		t.Fatalf("expected non-empty executable path before %s in stdout, got %q", expectedArgs, stdout)
+	}
+}
+
+func TestExecFileInScratchDirReplacesTokensInSinglePass(t *testing.T) {
+	if orig, ok := os.LookupEnv("GIT_EDITOR"); ok {
+		os.Unsetenv("GIT_EDITOR")
+		t.Cleanup(func() { os.Setenv("GIT_EDITOR", orig) })
+	}
+	srv, _ := setupTestServer(t)
+
+	// Prefix containing literal {{helperExecutable}} must not be re-expanded after scratchDir substitution.
+	res := postRPC(t, srv, 1, "process.execFileInScratchDir", map[string]any{
+		"file":          "git",
+		"args":          []string{"-c", "core.editor={{scratchDir}}", "var", "GIT_EDITOR"},
+		"scratchPrefix": "tok-{{helperExecutable}}-",
+		"subdirs":       []string{},
+		"helper":        "batch-diff",
 	})
 	if res.Error != nil {
 		t.Fatalf("unexpected error: %+v", res.Error)
 	}
 	out := res.Result.(map[string]any)
 	stdout := out["stdout"].(string)
-	if !strings.Contains(stdout, "batch-diff") || strings.Contains(stdout, "{{helperScript}}") {
-		t.Fatalf("expected helper script path in stdout, got %q", stdout)
+	if !strings.Contains(stdout, "tok-{{helperExecutable}}-") {
+		t.Fatalf("expected literal token inside scratchPrefix not to be re-expanded, got %q", stdout)
 	}
 }
 
@@ -110,6 +141,38 @@ func TestExecFileInScratchDirRejectsEscapingPaths(t *testing.T) {
 		if res.Error == nil || res.Error.Code != protocol.CodeInvalidParams {
 			t.Fatalf("case %d: expected invalid params error, got %+v / %+v", i, res.Error, res.Result)
 		}
+	}
+}
+
+func TestExecFileInScratchDirCleansUpOnTimeout(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX shell sleep timeout test")
+	}
+	srv, _ := setupTestServer(t)
+
+	res := postRPC(t, srv, 1, "process.execFileInScratchDir", map[string]any{
+		"file":          "git",
+		"args":          []string{"-c", "alias.hang=!sleep 30", "hang"},
+		"scratchPrefix": "scratch-timeout-",
+		"subdirs":       []string{"left", "right"},
+		"timeout":       150,
+	})
+	if res.Error != nil {
+		t.Fatalf("unexpected RPC error: %+v", res.Error)
+	}
+	out := res.Result.(map[string]any)
+	if out["timedOut"] != true {
+		t.Fatalf("expected timedOut=true, got %+v", out)
+	}
+	if out["exitCode"].(float64) != 124 {
+		t.Fatalf("expected exitCode=124, got %v", out["exitCode"])
+	}
+	if out["markerPresent"] != false {
+		t.Fatalf("expected markerPresent=false, got %v", out["markerPresent"])
+	}
+	scratchDir := out["scratchDir"].(string)
+	if _, err := os.Stat(scratchDir); !os.IsNotExist(err) {
+		t.Fatalf("expected scratchDir %q to be cleaned up on timeout, stat err: %v", scratchDir, err)
 	}
 }
 

@@ -117,6 +117,15 @@ describe('LogViewController Domain Unit Tests', () => {
         expect(selections.length).toBe(1);
     });
 
+    test('restores the graph selection when returning to a repository', () => {
+        const repo = controller.repository;
+        controller.setSelectedCommits(['c1', 'c2']);
+        controller.repository = undefined;
+        expect(controller.selectedCommitIds).toEqual([]);
+        controller.repository = repo;
+        expect(controller.selectedCommitIds).toEqual(['c1', 'c2']);
+    });
+
     test('does not echo rapid graph selections back to the webview', async () => {
         const selections: (readonly string[])[] = [];
         controller.onDidChangeSelection((ids) => selections.push(ids));
@@ -798,6 +807,40 @@ describe('LogViewController Domain Unit Tests', () => {
             // The manual fetch restarted the window, and the bypass is not sticky.
             await controller.refresh('fileChange');
             expect(fetchStatuses).toHaveBeenCalledTimes(2);
+        });
+
+        test('automatic refreshes pass force=false to detectActiveProvider while manual refreshes pass force=true (#700)', async () => {
+            const repo = repositoryManager.getRepositoryForUri(Uri.file(testRepo.path));
+            if (!repo) {
+                throw new Error('Repository not registered in test');
+            }
+            const detectSpy = vi.spyOn(repo.codeForge, 'detectActiveProvider');
+            detectSpy.mockClear();
+
+            await controller.refresh('file saved');
+            await vi.waitFor(() => {
+                expect(detectSpy).toHaveBeenCalledWith(false);
+            });
+
+            detectSpy.mockClear();
+            await controller.refresh(MANUAL_REFRESH_REASON);
+            await vi.waitFor(() => {
+                expect(detectSpy).toHaveBeenCalledWith(true);
+            });
+        });
+
+        test('manual log refresh clears cached revsets.log config (#700)', async () => {
+            const repo = repositoryManager.getRepositoryForUri(Uri.file(testRepo.path));
+            if (!repo) {
+                throw new Error('Repository not registered in test');
+            }
+            const clearConfigSpy = vi.spyOn(repo.jj, 'clearConfigCache');
+
+            await controller.refresh('file saved');
+            expect(clearConfigSpy).not.toHaveBeenCalled();
+
+            await controller.refresh(MANUAL_REFRESH_REASON);
+            expect(clearConfigSpy).toHaveBeenCalledTimes(1);
         });
 
         test('manual refreshes are recognised among combined reasons', async () => {

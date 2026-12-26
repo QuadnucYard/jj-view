@@ -5,9 +5,11 @@
 
 import * as path from 'node:path';
 import * as vscode from 'vscode';
+import { isIgnoreConfigFile } from '../../core/change-detection-manager';
 import { DiffTabCleaner } from '../../core/diff-tab-cleaner';
 import { JjContextKey, ScmContextValue } from '../../core/jj-context-keys';
 import { JjDecorationModel } from '../../core/jj-decoration-model';
+import { buildRevisionCommitIdMap } from '../../core/jj-edit-fs-service';
 import type { JjRepository } from '../../core/jj-repository';
 import type { JjRepositoryManager } from '../../core/jj-repository-manager';
 import type { JjService } from '../../core/jj-service';
@@ -37,6 +39,7 @@ export class VsCodeScmProvider implements vscode.Disposable {
     private _lastKnownDescription = '';
     private _lastKnownChangeId = '';
     private _snapshotRender = 0;
+    private _lastWorkingCopyStatusSignature: string | undefined;
     private readonly _diffTabCleaner: DiffTabCleaner;
 
     public readonly scmModel: ScmModel;
@@ -249,6 +252,7 @@ export class VsCodeScmProvider implements vscode.Disposable {
         this._workingCopyGroup.resourceStates = snapshot.workingCopyChanges.map((c) => {
             const state = this.toResourceState(c, currentEntry?.change_id || '@', resolveEditorPath, {
                 squashable: snapshot.parentMutable,
+                canSquashIntoAncestor: snapshot.canSquashIntoAncestor,
                 multipleAncestors: snapshot.ancestors.length > 1,
                 openDiffOnClick,
                 hasChild: snapshot.hasChild,
@@ -278,6 +282,14 @@ export class VsCodeScmProvider implements vscode.Disposable {
 
         for (let i = 0; i < snapshot.ancestors.length; i++) {
             const ancestor = snapshot.ancestors[i];
+            // Native folder menus receive the group ID but no group or resource capability flags.
+            const groupId = ancestor.isMutable ? `ancestor-${i}` : `ancestor-immutable-${i}`;
+            if (this._parentGroups[i] && this._parentGroups[i].id !== groupId) {
+                // Recreate the tail to retain ancestor order when a row changes mutability.
+                for (const stale of this._parentGroups.splice(i)) {
+                    stale.dispose();
+                }
+            }
             let group: vscode.SourceControlResourceGroup;
 
             if (i < this._parentGroups.length) {
@@ -285,7 +297,6 @@ export class VsCodeScmProvider implements vscode.Disposable {
                 group.label = ancestor.label;
                 group.contextValue = ancestor.contextValue;
             } else {
-                const groupId = `ancestor-${i}`;
                 group = this._sourceControl.createResourceGroup(groupId, ancestor.label);
                 group.hideWhenEmpty = false;
                 group.contextValue = ancestor.contextValue;
@@ -297,6 +308,7 @@ export class VsCodeScmProvider implements vscode.Disposable {
                 const state = this.toResourceState(c, ancestor.entry.change_id, resolveEditorPath, {
                     editable: ancestor.isMutable && editableMutableDiffs,
                     squashable: ancestor.canSquash,
+                    canSquashIntoAncestor: ancestor.canSquashIntoAncestor,
                     multipleAncestors: remainingAncestors > 0,
                     openDiffOnClick,
                     mutableCommit: ancestor.isMutable,
@@ -309,11 +321,27 @@ export class VsCodeScmProvider implements vscode.Disposable {
             });
         }
 
-        this.decorationProvider.updateScmAndTrackedStatus(decorationMap);
+        const wcChangeKeys = snapshot.workingCopyChanges
+            .map((c) => JSON.stringify([c.path, c.oldPath ?? '', c.status, Boolean(c.conflicted)]))
+            .sort();
+        const conflictKeys = [...snapshot.conflictedPaths].sort();
+        const nextSignature = JSON.stringify([wcChangeKeys, conflictKeys]);
+        const hasIgnoreFileChange = snapshot.workingCopyChanges.some((c) => isIgnoreConfigFile(c.path, platform));
+        const skipTrackedRevalidation =
+            snapshot.reason === 'file saved' &&
+            this._lastWorkingCopyStatusSignature !== undefined &&
+            nextSignature === this._lastWorkingCopyStatusSignature &&
+            !hasIgnoreFileChange;
+        this._lastWorkingCopyStatusSignature = nextSignature;
+
+        this.decorationProvider.updateScmAndTrackedStatus(decorationMap, { skipTrackedRevalidation });
         this._sourceControl.count = snapshot.workingCopyCount;
 
         this.viewFileSystemProvider?.invalidateCache();
-        this.editProvider?.invalidateCache();
+        this.editProvider?.invalidateCache({
+            repoRoot: this.repo.rootUri.fsPath,
+            revisionCommitIds: buildRevisionCommitIdMap(snapshot),
+        });
         // Setting an already-present provider does not notify VS Code's quick
         // diff service. Renew it even when SCM rows have not changed (for
         // example, after rewriting the parent with the same file statuses).

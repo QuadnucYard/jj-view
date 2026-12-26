@@ -3,20 +3,25 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import path from 'pathe';
 import { z } from 'zod';
 import type { CommandContext } from '../host/command-context';
+import type { HostPlatform } from '../host/host-system';
 import { createQuickPickHighlightTracker, promptForRevision, showJjError } from '../host/ui-helpers';
 import type { JjRepository } from '../jj-repository';
 import type { JjLogEntry } from '../jj-types';
 import { t } from '../l10n';
-import { fnv1aHash, Uri } from '../uri-utils';
+import { pathBasename, pathJoin, toFsComparisonKey } from '../path-utils';
+import { findRepositoryForSquashMsgUri, getSquashStorageDir } from '../squash-storage';
+import { Uri } from '../uri-utils';
 import { RevisionQuery } from './command-utils';
+
+export { getSquashStorageDir };
 
 const SquashMetaSchema = z.object({
     revision: z.string(),
     parentRev: z.string(),
     descendantCommitIds: z.array(z.string()).optional(),
+    workspaceRoot: z.string().optional(),
 });
 type SquashMeta = z.infer<typeof SquashMetaSchema>;
 
@@ -34,38 +39,21 @@ export interface PerformSquashRevisionOptions {
     useDestinationMessage?: boolean;
 }
 
-function getDefaultTempDir(): string {
-    if (typeof process !== 'undefined' && process.env) {
-        return process.env.TMPDIR || process.env.TMP || process.env.TEMP || '/tmp';
-    }
-    return '/tmp';
-}
-
-export function getSquashStorageDir(workspaceRoot: string, tempDir?: string): string {
-    const normRoot = path.normalize(workspaceRoot).toLowerCase();
-    const hash = fnv1aHash(normRoot);
-    return path.join(tempDir ?? getDefaultTempDir(), `jj-view-squash-${hash}`);
-}
-
 export function getSquashEditorScope(
     repositories: readonly JjRepository[],
     uri: Uri | undefined,
     tempDir?: string,
 ): { repo: JjRepository | undefined } | undefined {
-    if (uri?.scheme !== 'file' || path.basename(uri.fsPath) !== 'SQUASH_MSG') {
+    if (uri?.scheme !== 'file' || pathBasename(uri.fsPath) !== 'SQUASH_MSG') {
         return undefined;
     }
-    const repo = repositories.find((candidate) => {
-        const storageDir = getSquashStorageDir(candidate.rootUri.fsPath, tempDir);
-        return Uri.file(path.join(storageDir, 'SQUASH_MSG')).toString() === uri.toString();
-    });
-    return { repo };
+    return { repo: findRepositoryForSquashMsgUri(uri, repositories, { tempDir }) };
 }
 
 const inProgressSquashOperations = new Set<string>();
 
-export function isSquashInProgress(workspaceRoot: string): boolean {
-    const normRoot = path.normalize(workspaceRoot).toLowerCase();
+export function isSquashInProgress(workspaceRoot: string, platform?: HostPlatform | string): boolean {
+    const normRoot = toFsComparisonKey(workspaceRoot, platform);
     return inProgressSquashOperations.has(normRoot);
 }
 
@@ -271,9 +259,10 @@ export async function openSquashDescriptionEditor(
         throw new Error(t('Host filesystem not available'));
     }
 
+    const platform = ctx.host.system?.platform;
     const storageDir = getSquashStorageDir(ctx.repo.rootUri.fsPath, hostFs.tempDir);
-    const normRoot = path.normalize(ctx.repo.rootUri.fsPath).toLowerCase();
-    const squashMsgPath = path.join(storageDir, 'SQUASH_MSG');
+    const normRoot = toFsComparisonKey(ctx.repo.rootUri.fsPath, platform);
+    const squashMsgPath = pathJoin([storageDir, 'SQUASH_MSG'], platform);
     const squashMsgUri = Uri.file(squashMsgPath);
     if (
         inProgressSquashOperations.has(normRoot) ||
@@ -289,12 +278,17 @@ export async function openSquashDescriptionEditor(
     ].join('\n');
     const content = meta.descendantCommitIds ? message : `${message}\n\n${instructions}`;
 
+    const metaPath = pathJoin([storageDir, 'SQUASH_META.json'], platform);
     inProgressSquashOperations.add(normRoot);
     try {
         await hostFs.mkdir(storageDir, { recursive: true });
         await hostFs.writeTextFile(squashMsgPath, content);
-        await hostFs.writeTextFile(path.join(storageDir, 'SQUASH_META.json'), JSON.stringify(meta));
+        await hostFs.writeTextFile(metaPath, JSON.stringify({ ...meta, workspaceRoot: ctx.repo.rootUri.fsPath }));
         await ctx.host.nav.openFile(squashMsgUri, { preview: false });
+    } catch (e: unknown) {
+        await hostFs.unlink(metaPath).catch(() => {});
+        await hostFs.unlink(squashMsgPath).catch(() => {});
+        throw e;
     } finally {
         inProgressSquashOperations.delete(normRoot);
     }
@@ -313,10 +307,11 @@ export async function completeSquashRevisionCommand(
         throw new Error(t('Host filesystem not available'));
     }
 
-    const normRoot = path.normalize(ctx.repo.rootUri.fsPath).toLowerCase();
+    const platform = ctx.host.system?.platform;
+    const normRoot = toFsComparisonKey(ctx.repo.rootUri.fsPath, platform);
     const storageDir = getSquashStorageDir(ctx.repo.rootUri.fsPath, hostFs.tempDir);
-    const metaPath = path.join(storageDir, 'SQUASH_META.json');
-    const msgPath = path.join(storageDir, 'SQUASH_MSG');
+    const metaPath = pathJoin([storageDir, 'SQUASH_META.json'], platform);
+    const msgPath = pathJoin([storageDir, 'SQUASH_MSG'], platform);
     const msgUri = Uri.file(msgPath);
 
     if (inProgressSquashOperations.has(normRoot)) {
@@ -324,6 +319,7 @@ export async function completeSquashRevisionCommand(
     }
 
     inProgressSquashOperations.add(normRoot);
+    let foreignSquashMetadata = false;
 
     try {
         const metaContent = await hostFs.readTextFile(metaPath);
@@ -332,7 +328,15 @@ export async function completeSquashRevisionCommand(
         if (!validation.success) {
             throw new Error(t('Invalid squash metadata.'));
         }
-        const { revision, parentRev, descendantCommitIds } = validation.data;
+        const { revision, parentRev, descendantCommitIds, workspaceRoot } = validation.data;
+        if (
+            workspaceRoot !== undefined &&
+            toFsComparisonKey(workspaceRoot, ctx.host.system?.platform) !==
+                toFsComparisonKey(ctx.repo.rootUri.fsPath, ctx.host.system?.platform)
+        ) {
+            foreignSquashMetadata = true;
+            throw new Error(t('Invalid squash metadata.'));
+        }
 
         await ctx.host.documents.saveIfDirty(msgUri);
 
@@ -351,7 +355,7 @@ export async function completeSquashRevisionCommand(
                   .trim();
 
         if (!descendantCommitIds && finalMessage.length === 0) {
-            await ctx.host.ui.showWarning(t('Squash message is empty. Aborting.'));
+            void ctx.host.ui.showWarning(t('Squash message is empty. Aborting.'));
             return;
         }
 
@@ -388,10 +392,12 @@ export async function completeSquashRevisionCommand(
             await showJjError(ctx.host.ui, e, t('Failed to complete squash revision.'), ctx.repo.jj, ctx.log);
         }
     } finally {
-        await hostFs.unlink(metaPath).catch(() => {});
-        await hostFs.unlink(msgPath).catch(() => {});
         try {
-            await ctx.host.nav.closeTab(msgUri);
+            if (!foreignSquashMetadata) {
+                await hostFs.unlink(metaPath).catch(() => {});
+                await hostFs.unlink(msgPath).catch(() => {});
+                await ctx.host.nav.closeTab(msgUri);
+            }
         } finally {
             inProgressSquashOperations.delete(normRoot);
         }

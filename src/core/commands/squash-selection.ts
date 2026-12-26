@@ -69,6 +69,7 @@ export async function squashHunkIntoParentCommand(
     const revision = payload?.revision || getRevisionFromUri(uri) || '@';
 
     try {
+        await ctx.host.documents.saveIfDirty(uri);
         await ctx.repo.jj.squashSelectionIntoParent(fsPath, ranges, revision);
         await ctx.repo.refresh({ reason: 'after squash hunk into parent' });
     } catch (e: unknown) {
@@ -90,6 +91,7 @@ export async function squashSelectionIntoParentCommand(
     const revision = payload?.revision || getRevisionFromUri(uri) || '@';
 
     try {
+        await ctx.host.documents.saveIfDirty(uri);
         await ctx.repo.jj.squashSelectionIntoParent(fsPath, ranges, revision);
     } catch (e: unknown) {
         await showJjError(ctx.host.ui, e, t('Failed to squash selection'), ctx.repo.jj, ctx.log);

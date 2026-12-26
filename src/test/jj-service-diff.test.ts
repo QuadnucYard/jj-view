@@ -9,6 +9,7 @@ import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import type { ProcessExecOptions, ProcessResult } from '../core/host/host-system';
 import { NodeHostFs, NodeHostProcess, NodeHostSystem } from '../core/host/node-host-system';
 import { JjService, NO_OP_LOGGER } from '../core/jj-service';
 import { ScopedTempDir } from './scoped-helpers';
@@ -26,7 +27,7 @@ describe('JjService Diff Tests', () => {
 
     afterEach(async () => {
         vi.restoreAllMocks();
-        await jjService.clearCache();
+        await jjService.dispose();
         await repo.dispose();
     });
 
@@ -495,24 +496,21 @@ describe('JjService Diff Tests', () => {
         expect(exists('right', 'keep.txt')).toBe(false);
     });
 
-    test.skipIf(process.platform === 'win32')('diff and edit helpers work without executable permissions', async () => {
+    test('diff and edit helpers work from a binary path containing spaces', async () => {
         const ids = await buildGraph(repo, [
             { label: 'base', files: { 'nested/file.txt': 'before\n' } },
             { label: 'child', parents: ['base'], files: { 'nested/file.txt': 'after\n' } },
         ]);
-        const scriptsDir = await fs.mkdtemp(path.join(os.tmpdir(), 'jj helpers without execute '));
-        class NonExecutableHelperProcess extends NodeHostProcess {
-            override async getHelperScriptPath(
-                name: Parameters<NodeHostProcess['getHelperScriptPath']>[0],
-            ): Promise<string> {
-                const source = await super.getHelperScriptPath(name);
-                const target = path.join(scriptsDir, `${name}.sh`);
-                await fs.copyFile(source, target);
-                await fs.chmod(target, 0o644);
-                return target;
+        const helperDir = await fs.mkdtemp(path.join(os.tmpdir(), 'jj helpers with spaces '));
+        class SpacedHelperProcess extends NodeHostProcess {
+            override async getHelperCommand(name: Parameters<NodeHostProcess['getHelperCommand']>[0]) {
+                const helper = await super.getHelperCommand(name);
+                const executable = path.join(helperDir, path.basename(helper.executable));
+                await fs.copyFile(helper.executable, executable);
+                return { executable, args: helper.args };
             }
         }
-        const system = new NodeHostSystem({ process: new NonExecutableHelperProcess() });
+        const system = new NodeHostSystem({ process: new SpacedHelperProcess() });
         const service = new JjService(repo.path, NO_OP_LOGGER, { system });
         try {
             expect(await service.getDiffContent(ids.child.changeId, 'nested/file.txt')).toEqual({
@@ -522,8 +520,8 @@ describe('JjService Diff Tests', () => {
             await service.setFilesContent(ids.child.changeId, new Map([['nested/file.txt', 'edited\n']]));
             expect(repo.getFileContent(ids.child.changeId, 'nested/file.txt')).toBe('edited\n');
         } finally {
-            await service.clearCache();
-            await fs.rm(scriptsDir, { recursive: true, force: true });
+            await service.dispose();
+            await fs.rm(helperDir, { recursive: true, force: true });
         }
     });
 
@@ -809,11 +807,8 @@ describe('JjService Diff Tests', () => {
         expect(await fs.readFile(rightFile2, 'utf8')).toBe('child v2');
     });
 
-    test('batch-diff script does not create .complete marker when copy fails', async () => {
-        const scriptPath = path.resolve(__dirname, '../../scripts/batch-diff.sh');
-        if (process.platform === 'win32') {
-            return; // Unix shell script test
-        }
+    test('batch-diff helper does not create .complete marker when copy fails', async () => {
+        const helper = await new NodeHostProcess().getHelperCommand('batch-diff');
 
         const tempBase = await fs.mkdtemp(path.join(os.tmpdir(), 'batch-diff-test-'));
         try {
@@ -826,10 +821,10 @@ describe('JjService Diff Tests', () => {
             await fs.mkdir(rightDir, { recursive: true });
             await fs.writeFile(path.join(rightDir, 'test.txt'), 'content');
 
-            // Make outRight a read-only file (not directory) so mkdir/cp fails
+            // Make outRight a read-only file (not directory) so mkdir fails
             await fs.writeFile(outRight, 'blocker', { mode: 0o444 });
 
-            const result = cp.spawnSync('bash', [scriptPath, leftDir, rightDir, outLeft, outRight]);
+            const result = cp.spawnSync(helper.executable, [...helper.args, leftDir, rightDir, outLeft, outRight]);
             expect(result.status).toBe(1);
 
             // .complete marker should NOT exist
@@ -840,11 +835,8 @@ describe('JjService Diff Tests', () => {
         }
     });
 
-    test('batch-diff script successfully copies clean directory structure and writes .complete marker', async () => {
-        const scriptPath = path.resolve(__dirname, '../../scripts/batch-diff.sh');
-        if (process.platform === 'win32') {
-            return; // Unix shell script test
-        }
+    test('batch-diff helper successfully copies clean directory structure and writes .complete marker', async () => {
+        const helper = await new NodeHostProcess().getHelperCommand('batch-diff');
 
         const tempBase = await fs.mkdtemp(path.join(os.tmpdir(), 'batch-diff-success-'));
         try {
@@ -858,7 +850,7 @@ describe('JjService Diff Tests', () => {
             await fs.writeFile(path.join(leftDir, 'nested', 'left.txt'), 'left content');
             await fs.writeFile(path.join(rightDir, 'nested', 'right.txt'), 'right content');
 
-            const result = cp.spawnSync('bash', [scriptPath, leftDir, rightDir, outLeft, outRight]);
+            const result = cp.spawnSync(helper.executable, [...helper.args, leftDir, rightDir, outLeft, outRight]);
             expect(result.status).toBe(1); // Exits 1 intentionally
 
             // .complete marker must exist
@@ -874,6 +866,117 @@ describe('JjService Diff Tests', () => {
             expect(await fs.access(path.join(outRight, 'left')).catch(() => false)).toBe(false);
         } finally {
             await fs.rm(tempBase, { recursive: true, force: true }).catch(() => {});
+        }
+    });
+
+    test('setFilesBinaryContent preserves invalid UTF-8 binary bytes round-trip', async () => {
+        const ids = await buildGraph(repo, [
+            { label: 'base', description: 'base', files: { 'blob.bin': 'initial' } },
+            { label: 'child', parents: ['base'], description: 'child', files: { 'blob.bin': 'v1' } },
+        ]);
+        const payload = new Uint8Array([0xff, 0xfe, 0x00, 0x1a, 0x80, 0xc0, 0x42, 0x00]);
+        await jjService.setFilesBinaryContent(ids.child.changeId, new Map([['blob.bin', payload]]));
+
+        const readBack = await jjService.getFileBinaryContent('blob.bin', ids.child.changeId);
+        expect(Buffer.from(readBack)).toEqual(Buffer.from(payload));
+
+        await expect(jjService.setFilesBinaryContent(ids.child.changeId, new Map())).resolves.toBeUndefined();
+    });
+
+    test('retains immutable full commit_id diff caches across clearCache(), evicts non-immutable keys, and removes all tempDirs on dispose()', async () => {
+        const ids = await buildGraph(repo, [
+            { label: 'base', description: 'base', files: { 'file.txt': 'v1\n' } },
+            { label: 'child', parents: ['base'], description: 'child', files: { 'file.txt': 'v2\n' } },
+            { label: 'wc', parents: ['child'], description: 'wc', isCurrentWorkingCopy: true },
+        ]);
+
+        using scratchRoot = new ScopedTempDir(path.join(os.tmpdir(), 'jj-immutable-diff-'));
+        const isolatedService = new JjService(repo.path, NO_OP_LOGGER, {
+            system: new NodeHostSystem({ fs: new NodeHostFs(scratchRoot.path) }),
+        });
+
+        try {
+            const fullCommitId = ids.child.commitId;
+            const shortPrefix = fullCommitId.slice(0, 12);
+            const changeId = ids.child.changeId;
+
+            const immutableCache = await isolatedService.getDiffForRevision(fullCommitId);
+            const changeIdCache = await isolatedService.getDiffForRevision(changeId);
+            const shortCache = await isolatedService.getDiffForRevision(shortPrefix);
+            const wcCache = await isolatedService.getDiffForRevision('@');
+            await isolatedService.getDiffContent(fullCommitId, 'file.txt');
+            await isolatedService.getDiffContent(changeId, 'file.txt');
+            await isolatedService.getDiffBinaryContent(fullCommitId, 'file.txt');
+            await isolatedService.getDiffBinaryContent(changeId, 'file.txt');
+
+            expect(path.dirname(immutableCache.tempDir)).toBeSameFsPath(scratchRoot.path);
+            await isolatedService.clearCache();
+
+            // Immutable full commit_id entry survives automatic clearCache()
+            expect((await isolatedService.getDiffForRevision(fullCommitId)).tempDir).toBe(immutableCache.tempDir);
+            expect(fsSync.existsSync(immutableCache.tempDir)).toBe(true);
+
+            // Change ID, abbreviated hex prefix, and @ entries are evicted
+            expect(fsSync.existsSync(changeIdCache.tempDir)).toBe(false);
+            expect(fsSync.existsSync(shortCache.tempDir)).toBe(false);
+            expect(fsSync.existsSync(wcCache.tempDir)).toBe(false);
+
+            // Verify in-memory content/binary caches retain full commit_id and clear changeId
+            // (after removing tempDir files behind the scenes? Check via tempDir file deletion)
+            await fs.rm(path.join(immutableCache.tempDir, 'right', 'file.txt'), { force: true });
+            await fs.rm(path.join(immutableCache.tempDir, 'left', 'file.txt'), { force: true });
+            expect(await isolatedService.getDiffContent(fullCommitId, 'file.txt')).toEqual({
+                left: 'v1\n',
+                right: 'v2\n',
+            });
+            expect(Buffer.from((await isolatedService.getDiffBinaryContent(fullCommitId, 'file.txt')).right)).toEqual(
+                Buffer.from('v2\n'),
+            );
+
+            // dispose() removes even immutable diff tempDirs and rejects subsequent getDiffForRevision()
+            await isolatedService.dispose();
+            expect(fsSync.existsSync(immutableCache.tempDir)).toBe(false);
+            const remaining = (await fs.readdir(scratchRoot.path)).filter((name) => name.startsWith('jj-bulk-diff-'));
+            expect(remaining).toEqual([]);
+            await expect(isolatedService.getDiffForRevision(fullCommitId)).rejects.toThrow(/disposed/i);
+        } finally {
+            await isolatedService.dispose();
+        }
+    });
+
+    test('does not cache transient fallback errors under immutable full commit_id', async () => {
+        const ids = await buildGraph(repo, [
+            { label: 'base', description: 'base', files: { 'unchanged.txt': 'hello\n' } },
+            { label: 'child', parents: ['base'], description: 'child', files: { 'other.txt': 'x\n' } },
+        ]);
+
+        let failOnce = true;
+        class FlakyFileShowProcess extends NodeHostProcess {
+            override async execFile(
+                file: string,
+                args: readonly string[],
+                options?: ProcessExecOptions,
+            ): Promise<ProcessResult> {
+                if (file === 'jj' && args.includes('file') && args.includes('show') && failOnce) {
+                    failOnce = false;
+                    throw new Error('transient I/O failure');
+                }
+                return super.execFile(file, args, options);
+            }
+        }
+        const service = new JjService(repo.path, NO_OP_LOGGER, {
+            system: new NodeHostSystem({ process: new FlakyFileShowProcess() }),
+        });
+
+        try {
+            await expect(service.getDiffContent(ids.child.commitId, 'unchanged.txt')).rejects.toThrow(
+                'transient I/O failure',
+            );
+
+            const second = await service.getDiffContent(ids.child.commitId, 'unchanged.txt');
+            expect(second).toEqual({ left: 'hello\n', right: 'hello\n' });
+        } finally {
+            await service.dispose();
         }
     });
 });

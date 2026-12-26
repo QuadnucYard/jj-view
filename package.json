@@ -107,6 +107,12 @@
                     "minimum": 1,
                     "description": "%config.readTimeoutSeconds.description%"
                 },
+                "jj-view.mutationTimeoutSeconds": {
+                    "type": "number",
+                    "default": 60,
+                    "minimum": 1,
+                    "description": "%config.mutationTimeoutSeconds.description%"
+                },
                 "jj-view.showProcessMonitorPanel": {
                     "type": "boolean",
                     "default": false,
@@ -204,6 +210,11 @@
                     "default": 10,
                     "minimum": 0,
                     "description": "%config.maxMutableAncestors.description%"
+                },
+                "jj-view.scm.ancestorsRevset": {
+                    "type": "string",
+                    "default": "",
+                    "description": "%config.scm.ancestorsRevset.description%"
                 },
                 "jj-view.logTheme": {
                     "type": "string",
@@ -1685,22 +1696,22 @@
                 {
                     "command": "jj-view.restore",
                     "group": "inline@2",
-                    "when": "scmProvider =~ /^jj-/"
+                    "when": "scmProvider =~ /^jj-/ && (scmResourceGroup == 'jj.group.workingCopy' || scmResourceGroup == 'jj.group.conflict' || scmResourceGroup =~ /^ancestor-[0-9]+$/)"
                 },
                 {
                     "command": "jj-view.squashFilesIntoAncestor",
                     "group": "inline@3",
-                    "when": "scmProvider =~ /^jj-/ && scmResourceGroup != 'jj.group.conflict'"
+                    "when": "scmProvider =~ /^jj-/ && (scmResourceGroup == 'jj.group.workingCopy' || scmResourceGroup =~ /^ancestor-[0-9]+$/)"
                 },
                 {
                     "command": "jj-view.squashFilesIntoParent",
                     "group": "inline@4",
-                    "when": "scmProvider =~ /^jj-/ && scmResourceGroup != 'jj.group.conflict'"
+                    "when": "scmProvider =~ /^jj-/ && (scmResourceGroup == 'jj.group.workingCopy' || scmResourceGroup =~ /^ancestor-[0-9]+$/)"
                 },
                 {
                     "command": "jj-view.squashFilesIntoChild",
                     "group": "inline@5",
-                    "when": "scmProvider =~ /^jj-/ && scmResourceGroup != 'jj.group.conflict'"
+                    "when": "scmProvider =~ /^jj-/ && (scmResourceGroup == 'jj.group.workingCopy' || scmResourceGroup =~ /^ancestor-[0-9]+$/)"
                 }
             ],
             "scm/resourceState/context": [
@@ -1975,6 +1986,8 @@
         "build": "pnpm prepare && pnpm check-types && pnpm lint && node esbuild.js",
         "build:web": "node esbuild.js --web",
         "build:web:prod": "node esbuild.js --web --production",
+        "build:helper": "node tooling/build-helper-binaries.ts",
+        "build:helper:all": "node tooling/build-helper-binaries.ts --all",
         "build:server": "node tooling/generate-version.ts && go build -o dist/bin/ ./cmd/jj-view",
         "build:server:all": "node tooling/build-web-binaries.ts",
         "build:all": "pnpm build:web:prod && pnpm build:server",
@@ -2000,7 +2013,7 @@
         "fix-license": "go run github.com/google/addlicense@v1.1.1 -s=only -ignore='**/node_modules/**' -ignore='node_modules/**' -ignore='web/node_modules/**' -ignore='dist/**' -ignore='web/dist/**' -ignore='out/**' -ignore='coverage/**' -ignore='.vscode-test/**' -ignore='.jj/**' -ignore='media/custom-icons/**' -ignore='pnpm-lock.yaml' -ignore='playwright-report/**' -ignore='test-results/**' -ignore='test-artifacts/**' **",
         "format": "biome format --write .",
         "check-format": "biome format .",
-        "test": "npm-run-all -p --print-label test:unit test:integration:all",
+        "test": "pnpm build:helper && npm-run-all -p --print-label test:unit test:integration:all",
         "test:integration": "node esbuild.js && pnpm build:tests && vscode-test --config .vscode-test.mjs",
         "test:activation": "node esbuild.js && pnpm build:tests && vscode-test --config .vscode-test-activation.mjs",
         "test:integration:all": "node esbuild.js && pnpm build:tests && vscode-test --config .vscode-test.mjs && vscode-test --config .vscode-test-activation.mjs",

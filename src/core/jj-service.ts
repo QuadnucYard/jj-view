@@ -10,12 +10,16 @@ import { LruCache } from '../utils/lru-cache';
 import { type LoggerChannel, NO_OP_LOGGER } from '../utils/output-channel';
 import type { UploadedRevisionFile } from './code-forge-provider';
 import {
-    HELPER_SCRIPT_TOKEN,
+    HELPER_ARGS_TOML_TOKEN,
+    HELPER_EXECUTABLE_TOKEN,
+    type HelperCommand,
     type HostPlatform,
     type HostSystem,
     type ProcessExecOptions,
     ProcessExitError,
     type ProcessResult,
+    ProcessTimeoutError,
+    REMOTE_KILL_HEADROOM_MS,
     SCRATCH_DIR_TOKEN,
     type ScratchExecRequest,
     type ScratchExecResult,
@@ -76,7 +80,31 @@ export interface GitCommitDetails {
     files: Record<string, UploadedRevisionFile>;
 }
 
+class JjOperationTimeoutError extends Error {}
+
 const HEX_COMMIT_PATTERN = /^[0-9a-fA-F]{4,64}$/;
+const IMMUTABLE_COMMIT_ID_PATTERN = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/i;
+
+/**
+ * Returns true only for full SHA-1 (40 hex) or SHA-256 (64 hex) immutable commit/blob IDs.
+ * Rejects abbreviated prefixes, change IDs, `@`, `@-`, bookmarks, and revsets.
+ */
+export function isImmutableCommitId(revision: string): boolean {
+    return IMMUTABLE_COMMIT_ID_PATTERN.test(revision);
+}
+
+function isImmutableBlobSpec(spec: string): boolean {
+    if (isImmutableCommitId(spec)) {
+        return true;
+    }
+    const colonIdx = spec.indexOf(':');
+    return colonIdx > 0 && isImmutableCommitId(spec.slice(0, colonIdx));
+}
+
+export interface JjClearCacheOptions {
+    includeConfig?: boolean;
+    includeImmutable?: boolean;
+}
 
 function parseGitRawFiles(
     tokens: string[],
@@ -179,7 +207,9 @@ export interface RebaseOptions {
 const ONE_MINUTE = 60_000;
 const MUTATION_TIMEOUT_MS = ONE_MINUTE;
 const READ_TIMEOUT_MS = 2 * ONE_MINUTE;
+const MAX_TIMEOUT_MS = 2_147_483_647; // Node signed 32-bit setTimeout maximum
 const UPLOAD_TIMEOUT_MS = 6 * ONE_MINUTE;
+const FALLBACK_TIMEOUT_GRACE_MS = REMOTE_KILL_HEADROOM_MS + 5_000;
 
 declare global {
     var __JJ_VIEW_COMMAND_HOOK__: ((command: string, args: string[], durationMs: number) => void) | undefined;
@@ -278,16 +308,26 @@ export class JjService {
     private readonly _onMutationRetried?: () => Promise<void>;
     private _writeOperationCount = 0;
     private _lastWriteTime = 0;
-    private _operationTimeouts = new Map<number, NodeJS.Timeout>();
-    private _nextOpId = 0;
     private static readonly MAX_LOG_ENTRY_CACHE_KEYS = 4000;
+    private static readonly MAX_DIFF_CACHE_ENTRIES = 16;
+    private static readonly DIFF_CACHE_TTL_MS = 5 * 60_000;
+    private static readonly LOG_REVSET_TTL_MS = 60_000;
     private _cacheEpoch = 0;
     private _diffCacheGeneration = 0;
+    private _immutableCacheEpoch = 0;
+    private _disposed = false;
     private readonly _logEntryCache = new Map<string, JjLogEntry>();
-    private _logRevsetPromise: Promise<string> | undefined;
+    private readonly _logEntryByChangeId = new Map<string, JjLogEntry | 'AMBIGUOUS'>();
+    private _workingCopyLogEntry: JjLogEntry | undefined;
+    private _logEntryCacheOpKey: string | undefined;
+    private _logRevsetCache: { promise: Promise<string>; expiresAt: number } | undefined;
     private readonly _diffCache: AsyncCache<string, { tempDir: string; expires: number }>;
-    private readonly _diffContentCache = new Map<string, Map<string, { left: string; right: string }>>();
-    private readonly _diffBinaryCache = new Map<string, Map<string, { left: Uint8Array; right: Uint8Array }>>();
+    private readonly _diffContentCache = new LruCache<string, Map<string, { left: string; right: string }>>({
+        maxEntries: JjService.MAX_DIFF_CACHE_ENTRIES,
+    });
+    private readonly _diffBinaryCache = new LruCache<string, Map<string, { left: Uint8Array; right: Uint8Array }>>({
+        maxEntries: JjService.MAX_DIFF_CACHE_ENTRIES,
+    });
     private readonly _changesCache = new AsyncCache<string, JjStatusEntry[]>({
         clone: (entries) => entries.map((e) => ({ ...e })),
     });
@@ -314,18 +354,44 @@ export class JjService {
             this.system.platform === 'win32' || isWindowsStylePath(this.workspaceRoot) ? 'win32' : this.system.platform;
         this._schemas = createJjOutputSchemas(this._pathPlatform);
         this._diffCache = new AsyncCache<string, { tempDir: string; expires: number }>({
-            onEvict: (entry) => this.system.fs.rm(entry.tempDir, { recursive: true, force: true }).catch(() => {}),
+            maxEntries: JjService.MAX_DIFF_CACHE_ENTRIES,
+            ttlMs: JjService.DIFF_CACHE_TTL_MS,
+            onEvict: (entry, key) => {
+                // Only clear sibling memory caches when no newer live entry occupies `key`;
+                // AsyncCache also calls onEvict for orphaned in-flight fetches after replacement.
+                if (this._diffCache.peek(key) === undefined) {
+                    this._diffContentCache.delete(key);
+                    this._diffBinaryCache.delete(key);
+                }
+                return this.system.fs.rm(entry.tempDir, { recursive: true, force: true }).catch(() => {});
+            },
         });
     }
 
     private getReadTimeoutMs(): number {
         if (this._getConfig) {
             const seconds = this._getConfig<number>('readTimeoutSeconds', 120);
-            if (typeof seconds === 'number' && seconds > 0) {
-                return seconds * 1000;
+            if (typeof seconds === 'number' && Number.isFinite(seconds) && seconds > 0) {
+                const ms = seconds * 1000;
+                if (Number.isFinite(ms) && ms <= MAX_TIMEOUT_MS) {
+                    return ms;
+                }
             }
         }
         return READ_TIMEOUT_MS;
+    }
+
+    private getMutationTimeoutMs(): number {
+        if (this._getConfig) {
+            const seconds = this._getConfig<number>('mutationTimeoutSeconds', 60);
+            if (typeof seconds === 'number' && Number.isFinite(seconds) && seconds > 0) {
+                const ms = seconds * 1000;
+                if (Number.isFinite(ms) && ms <= MAX_TIMEOUT_MS) {
+                    return ms;
+                }
+            }
+        }
+        return MUTATION_TIMEOUT_MS;
     }
 
     private _repoRoot?: string;
@@ -355,26 +421,50 @@ export class JjService {
         }
     }
 
+    private _repoStorePath?: string;
+    private _repoStorePathPromise?: Promise<string>;
     /**
      * Resolves the path to the repository's store (usually .jj/repo).
      * Handles both default workspaces (where it's a directory) and secondary
      * workspaces (where it's a file pointing to the main repo's store).
      */
     async getRepoStorePath(): Promise<string> {
-        const workspaceRoot = await this.getRepoRoot();
-        return this.resolveRepoStorePath(workspaceRoot);
+        if (this._repoStorePath !== undefined) {
+            return this._repoStorePath;
+        }
+        if (this._repoStorePathPromise) {
+            return this._repoStorePathPromise;
+        }
+        let promise: Promise<string> | undefined;
+        promise = (async () => {
+            try {
+                const workspaceRoot = await this.getRepoRoot();
+                return await this.resolveRepoStorePath(workspaceRoot, true);
+            } finally {
+                if (this._repoStorePathPromise === promise) {
+                    this._repoStorePathPromise = undefined;
+                }
+            }
+        })();
+        this._repoStorePathPromise = promise;
+        return promise;
     }
 
-    private async resolveRepoStorePath(workspaceRoot: string): Promise<string> {
+    private async resolveRepoStorePath(workspaceRoot: string, cacheForWorkspace = false): Promise<string> {
         const platform = this._pathPlatform;
         const repoPath = pathJoin([workspaceRoot, '.jj', 'repo'], platform);
         try {
             const stats = await this.system.fs.lstat(repoPath);
-            if (stats.isFile()) {
-                const content = await this.system.fs.readTextFile(repoPath);
-                return pathResolve([pathDirname(repoPath, platform), content.trim()], platform);
+            const resolved = stats.isFile()
+                ? pathResolve(
+                      [pathDirname(repoPath, platform), (await this.system.fs.readTextFile(repoPath)).trim()],
+                      platform,
+                  )
+                : await this.system.fs.realpath(repoPath);
+            if (cacheForWorkspace) {
+                this._repoStorePath = resolved;
             }
-            return await this.system.fs.realpath(repoPath);
+            return resolved;
         } catch {
             return repoPath;
         }
@@ -605,31 +695,33 @@ export class JjService {
         return normalized;
     }
 
-    private getToolConfigArgs(toolName: string, scriptPath: string, argsTemplate: string[]): string[] {
-        const isWin = this.system.platform === 'win32';
-        const normalizedScriptPath = pathNormalize(scriptPath, this.system.platform);
+    private getToolConfigArgs(
+        toolName: string,
+        helper: HelperCommand,
+        argsTemplate: readonly string[],
+        mode: 'edit' | 'merge',
+    ): string[] {
+        const normalizedExecutable = pathNormalize(helper.executable, this.system.platform);
+        const argsKey = mode === 'merge' ? 'merge-args' : 'edit-args';
+        // JSON.stringify produces valid TOML double-quoted strings, preserving backslashes on POSIX.
+        const quotedArgs = [...helper.args, ...argsTemplate].map((arg) => JSON.stringify(arg));
+        return [
+            `--config=merge-tools.${toolName}.program=${JSON.stringify(normalizedExecutable)}`,
+            `--config=merge-tools.${toolName}.${argsKey}=[${quotedArgs.join(', ')}]`,
+        ];
+    }
 
-        // JSON.stringify produces valid TOML double-quoted strings, preserving backslashes on POSIX
+    private getScratchToolConfigArgs(
+        toolName: string,
+        argsTemplate: readonly string[],
+        mode: 'edit' | 'merge',
+    ): string[] {
+        const argsKey = mode === 'merge' ? 'merge-args' : 'edit-args';
         const quotedArgs = argsTemplate.map((arg) => JSON.stringify(arg));
-
-        if (isWin) {
-            // On Windows, we must use cmd /c to execute .bat files correctly from jj
-            const escapedScriptPath = normalizedScriptPath.replace(/\//g, '\\\\');
-            return [
-                `--config=merge-tools.${toolName}.program="cmd"`,
-                `--config=merge-tools.${toolName}.merge-args=["/s", "/c", "${escapedScriptPath}", ${quotedArgs.join(', ')}]`,
-                `--config=merge-tools.${toolName}.edit-args=["/s", "/c", "${escapedScriptPath}", ${quotedArgs.join(', ')}]`,
-            ];
-        } else {
-            // VSIX packages built on Windows can lose executable bits on shell helpers.
-            // Invoke Bash explicitly rather than relying on the script's file permissions.
-            const shellArgs = [JSON.stringify(normalizedScriptPath), ...quotedArgs].join(', ');
-            return [
-                `--config=merge-tools.${toolName}.program="bash"`,
-                `--config=merge-tools.${toolName}.merge-args=[${shellArgs}]`,
-                `--config=merge-tools.${toolName}.edit-args=[${shellArgs}]`,
-            ];
-        }
+        return [
+            `--config=merge-tools.${toolName}.program="${HELPER_EXECUTABLE_TOKEN}"`,
+            `--config=merge-tools.${toolName}.${argsKey}=[${HELPER_ARGS_TOML_TOKEN}, ${quotedArgs.join(', ')}]`,
+        ];
     }
 
     // POLICY: This method is intentionally private. Do not expose it publicly.
@@ -674,8 +766,8 @@ export class JjService {
 
     /**
      * Runs a jj command that needs a fresh scratch directory (created by the host) and
-     * a helper script path, as a single host operation. `scratch.completionMarker`
-     * decides success: helper scripts intentionally exit non-zero to abort the jj
+     * a helper command, as a single host operation. `scratch.completionMarker`
+     * decides success: helper subcommands intentionally exit non-zero to abort the jj
      * operation after capturing output, so exit code alone is not meaningful.
      */
     private async runInScratchDir(
@@ -710,8 +802,6 @@ export class JjService {
         options: JjRunOptions,
         invoke: (allArgs: string[], execOptions: ProcessExecOptions) => Promise<T>,
     ): Promise<T> {
-        const opId = this._nextOpId++;
-
         const start = performance.now();
         const allArgs = [...this.buildGlobalArgs(options), command, ...args];
         const prefix = options.label ? `[${options.label}] ` : '';
@@ -719,7 +809,14 @@ export class JjService {
         const logSummaryStr = `${prefix}jj ${[command, ...args].slice(0, 2).join(' ')}${[command, ...args].length > 2 ? '...' : ''}`;
 
         const isMutation = !!options.isMutation;
-        const maxDuration = options.timeout ?? (isMutation ? MUTATION_TIMEOUT_MS : this.getReadTimeoutMs());
+        const maxDuration = options.timeout ?? (isMutation ? this.getMutationTimeoutMs() : this.getReadTimeoutMs());
+        const timeoutSeconds = maxDuration / 1000;
+        const buildTimeoutError = (): Error =>
+            new JjOperationTimeoutError(
+                isMutation
+                    ? t('Mutation operation timed out after {0}s', timeoutSeconds)
+                    : t('Read operation timed out after {0}s', timeoutSeconds),
+            );
 
         let timeout: ReturnType<typeof setTimeout> | undefined;
         let timedOut = false;
@@ -727,27 +824,22 @@ export class JjService {
         let spawnedProc: TrackableProcess | undefined;
 
         const abortController = new AbortController();
+        // The host (NodeHostProcess or Go daemon via RemoteHostProcess) enforces maxDuration
+        // and awaits full process-group exit before rejecting with ProcessTimeoutError.
+        // This watchdog only fires if a custom/stubbed HostProcess ignores options.timeout.
         const timeoutPromise = new Promise<never>((_, reject) => {
             timeout = setTimeout(() => {
                 timedOut = true;
-                const timeoutSeconds = maxDuration / 1000;
-                const timeoutMsg = isMutation
-                    ? t('Mutation operation timed out after {0}s', timeoutSeconds)
-                    : t('Read operation timed out after {0}s', timeoutSeconds);
-                this.logger.warn(`[${timeoutMsg}] ${logSummaryStr}`);
-                const timeoutError = new Error(timeoutMsg);
+                const timeoutError = buildTimeoutError();
+                this.logger.warn(`[${timeoutError.message}] ${logSummaryStr}`);
                 trackedProcess?.finish('timed_out', timeoutError);
                 try {
                     spawnedProc?.kill?.();
                 } catch {}
                 abortController.abort();
                 reject(timeoutError);
-            }, maxDuration);
+            }, maxDuration + FALLBACK_TIMEOUT_GRACE_MS);
         });
-
-        if (isMutation && timeout !== undefined) {
-            this._operationTimeouts.set(opId, timeout);
-        }
 
         const isWin = this.system.platform === 'win32';
         const noOpEditor = isWin ? 'cmd.exe /c exit 0' : 'true';
@@ -790,13 +882,18 @@ export class JjService {
 
             return result;
         } catch (err: unknown) {
-            if (timedOut) {
-                const timeoutSeconds = maxDuration / 1000;
-                throw new Error(
-                    isMutation
-                        ? t('Mutation operation timed out after {0}s', timeoutSeconds)
-                        : t('Read operation timed out after {0}s', timeoutSeconds),
-                );
+            if (timedOut || err instanceof ProcessTimeoutError) {
+                const timeoutError = buildTimeoutError();
+                if (err instanceof ProcessTimeoutError) {
+                    this.logger.warn(`[${timeoutError.message}] ${logSummaryStr}`);
+                    trackedProcess?.finish('timed_out', timeoutError, err.stdout, err.stderr);
+                }
+                if (isMutation) {
+                    await this.clearCache().catch((cacheErr) =>
+                        this.logger.warn(`Warning: failed to clear cache: ${cacheErr}`),
+                    );
+                }
+                throw timeoutError;
             }
             const duration = performance.now() - start;
             if (globalThis.__JJ_VIEW_COMMAND_HOOK__) {
@@ -830,9 +927,6 @@ export class JjService {
         } finally {
             if (timeout) {
                 clearTimeout(timeout);
-            }
-            if (isMutation) {
-                this._operationTimeouts.delete(opId);
             }
         }
     }
@@ -983,6 +1077,83 @@ export class JjService {
         this._logEntryCache.set(key, entry);
     }
 
+    private _setChangeIdIndex(key: string, entry: JjLogEntry | 'AMBIGUOUS'): void {
+        const maxChangeKeys = JjService.MAX_LOG_ENTRY_CACHE_KEYS * 2;
+        const existing = this._logEntryByChangeId.get(key);
+        if (existing === 'AMBIGUOUS') {
+            return;
+        }
+        if (entry === 'AMBIGUOUS') {
+            if (!this._logEntryByChangeId.has(key) && this._logEntryByChangeId.size >= maxChangeKeys) {
+                const oldestKey = this._logEntryByChangeId.keys().next().value;
+                if (oldestKey !== undefined) {
+                    this._logEntryByChangeId.delete(oldestKey);
+                }
+            }
+            this._logEntryByChangeId.set(key, 'AMBIGUOUS');
+            return;
+        }
+        if (existing && existing.commit_id !== entry.commit_id) {
+            this._logEntryByChangeId.set(key, 'AMBIGUOUS');
+            return;
+        }
+        if (this._logEntryByChangeId.has(key)) {
+            this._logEntryByChangeId.delete(key);
+        } else if (this._logEntryByChangeId.size >= maxChangeKeys) {
+            const oldestKey = this._logEntryByChangeId.keys().next().value;
+            if (oldestKey !== undefined) {
+                this._logEntryByChangeId.delete(oldestKey);
+            }
+        }
+        this._logEntryByChangeId.set(key, entry);
+    }
+
+    private _stripChangesForCache(entry: JjLogEntry): JjLogEntry {
+        const cloned = this._cloneLogEntry(entry);
+        delete cloned.changes;
+        delete cloned.nearest_visible_ancestors;
+        return cloned;
+    }
+
+    private _cacheLogEntry(entry: JjLogEntry): void {
+        const slim = this._stripChangesForCache(entry);
+        this._setCachedLogEntry(slim.commit_id, slim);
+        if (slim.is_current_working_copy) {
+            this._workingCopyLogEntry = slim;
+        }
+        if (slim.is_divergent || slim.is_hidden || slim.change_id.includes('/')) {
+            const baseId = slim.change_id.split('/')[0];
+            this._setChangeIdIndex(baseId, 'AMBIGUOUS');
+            if (slim.change_id.includes('/')) {
+                this._setChangeIdIndex(slim.change_id, slim);
+            }
+            return;
+        }
+        this._setChangeIdIndex(slim.change_id, slim);
+    }
+
+    private _lookupCachedLogEntry(revision: string): JjLogEntry | undefined {
+        if (revision === '@' && this._workingCopyLogEntry) {
+            return this._workingCopyLogEntry;
+        }
+        const byCommit = this._logEntryCache.get(revision);
+        if (byCommit) {
+            return byCommit;
+        }
+        const byChange = this._logEntryByChangeId.get(revision);
+        if (byChange && byChange !== 'AMBIGUOUS') {
+            return byChange;
+        }
+        return undefined;
+    }
+
+    /**
+     * Returns whether `revision` has a live, unambiguous metadata entry in the current cache epoch.
+     */
+    hasCachedLogEntry(revision: string): boolean {
+        return this._lookupCachedLogEntry(revision) !== undefined;
+    }
+
     private _cloneLogEntry(entry: JjLogEntry): JjLogEntry {
         return {
             ...entry,
@@ -999,17 +1170,48 @@ export class JjService {
         };
     }
 
+    private _clearLogEntryCaches(): void {
+        this._logEntryCache.clear();
+        this._logEntryByChangeId.clear();
+        this._workingCopyLogEntry = undefined;
+        this._logEntryCacheOpKey = undefined;
+    }
+
+    private async _getOperationHeadsKey(): Promise<string | undefined> {
+        try {
+            const heads = await this.getOperationHeads();
+            return heads.length > 0 ? heads.join(',') : undefined;
+        } catch (err: unknown) {
+            if (err instanceof JjOperationTimeoutError) {
+                throw err;
+            }
+            return undefined;
+        }
+    }
+
     async getLog(options: JjLogOptions = {}): Promise<JjLogEntry[]> {
         const { revision, limit, omitChanges, includeNearestVisibleAncestors, skipLogEntryCache } = options;
+        const epoch = this._cacheEpoch;
+        const opKeyBefore = await this._getOperationHeadsKey();
+
+        if (
+            opKeyBefore !== undefined &&
+            this._logEntryCacheOpKey !== undefined &&
+            opKeyBefore !== this._logEntryCacheOpKey
+        ) {
+            this._clearLogEntryCaches();
+        }
 
         if (
             revision &&
             omitChanges &&
             !includeNearestVisibleAncestors &&
             !skipLogEntryCache &&
-            (!limit || limit === 1)
+            (limit === undefined || limit === 1 || limit === 2) &&
+            opKeyBefore !== undefined &&
+            this._logEntryCacheOpKey === opKeyBefore
         ) {
-            const cached = this._logEntryCache.get(revision);
+            const cached = this._lookupCachedLogEntry(revision);
             if (cached) {
                 return [this._cloneLogEntry(cached)];
             }
@@ -1030,7 +1232,6 @@ export class JjService {
             args.push('-n', limit.toString());
         }
 
-        const epoch = this._cacheEpoch;
         // The nearest-ancestor search set needs the configured log revset when
         // no explicit revision is given. Start that lookup now so it overlaps
         // the main log query instead of adding a serial jj spawn afterwards.
@@ -1044,9 +1245,15 @@ export class JjService {
             await this._resolveNearestVisibleAncestors(entries, visibleIds, await searchSet);
         }
 
-        if (omitChanges && this._cacheEpoch === epoch) {
+        if (
+            this._cacheEpoch === epoch &&
+            !this._disposed &&
+            opKeyBefore !== undefined &&
+            (this._logEntryCacheOpKey === undefined || this._logEntryCacheOpKey === opKeyBefore)
+        ) {
+            this._logEntryCacheOpKey = opKeyBefore;
             for (const entry of entries) {
-                this._setCachedLogEntry(entry.commit_id, entry);
+                this._cacheLogEntry(entry);
             }
         }
 
@@ -1083,18 +1290,38 @@ export class JjService {
     private static readonly FALLBACK_LOG_REVSET = 'present(@) | ancestors(immutable_heads().., 2) | trunk()';
 
     /**
-     * The user's configured `revsets.log`, memoized until the next cache clear.
-     * Falls back to jj's default when the key is unset or the lookup fails.
+     * Clears the memoized `revsets.log` configuration value.
      */
-    private getConfiguredLogRevset(): Promise<string> {
-        if (this._logRevsetPromise) {
-            return this._logRevsetPromise;
+    clearConfigCache(): void {
+        this._logRevsetCache = undefined;
+    }
+
+    /**
+     * The user's configured `revsets.log`, memoized for 60s across automatic cache clears.
+     * Cleared explicitly on manual refreshes and disposal. Falls back to jj's default when unset or failing.
+     */
+    getConfiguredLogRevset(): Promise<string> {
+        if (this._logRevsetCache && Date.now() < this._logRevsetCache.expiresAt) {
+            return this._logRevsetCache.promise;
         }
+        let cacheEntry: { promise: Promise<string>; expiresAt: number } | undefined;
         const promise = this.run('config', ['get', 'revsets.log'], {
             useCachedSnapshot: true,
             label: 'getLog:revsets.log',
-        }).catch(() => JjService.FALLBACK_LOG_REVSET);
-        this._logRevsetPromise = promise;
+        })
+            .then((value) => value.trim() || JjService.FALLBACK_LOG_REVSET)
+            .catch((err: unknown) => {
+                const message = getErrorMessage(err);
+                const isUnset = /no such config|does not exist|doesn't exist|config .* not found/i.test(message);
+                if (!isUnset && cacheEntry && this._logRevsetCache === cacheEntry) {
+                    this._logRevsetCache = undefined;
+                }
+                return JjService.FALLBACK_LOG_REVSET;
+            });
+        if (!this._disposed) {
+            cacheEntry = { promise, expiresAt: Date.now() + JjService.LOG_REVSET_TTL_MS };
+            this._logRevsetCache = cacheEntry;
+        }
         return promise;
     }
 
@@ -1233,17 +1460,17 @@ export class JjService {
             const leftPath = `${tempDirNormalized}/left`;
             const rightPath = `${tempDirNormalized}/right`;
 
-            const normalizedScriptPath = await this.system.process.getHelperScriptPath('conflict-capture');
+            const helper = await this.system.process.getHelperCommand('conflict-capture');
 
             let resolveError: unknown;
             try {
                 const toolName = 'vscode-capture';
-                const toolConfig = this.getToolConfigArgs(toolName, normalizedScriptPath, [
-                    '$base',
-                    '$left',
-                    '$right',
-                    tempDirNormalized,
-                ]);
+                const toolConfig = this.getToolConfigArgs(
+                    toolName,
+                    helper,
+                    ['$base', '$left', '$right', tempDirNormalized],
+                    'merge',
+                );
 
                 await this.run(
                     'resolve',
@@ -1318,6 +1545,8 @@ export class JjService {
     private async _readDiffContent(revision: string, filePath: string): Promise<{ left: string; right: string }> {
         const generation = this._diffCacheGeneration;
         const start = performance.now();
+        const epoch = this._cacheEpoch;
+        const immutableEpoch = this._immutableCacheEpoch;
         const relativePath = await this.toRepoRelative(filePath);
 
         // Fast path: in-memory cache hit (0 RPCs, 0 ms)
@@ -1370,6 +1599,7 @@ export class JjService {
             this.logger.debug(`getDiffContent ${revision} ${relativePath}: diff cache evicted during read, retrying`);
         }
 
+        let fallbackFailed = false;
         if (bothMissing) {
             // If neither file exists in the bulk diff cache, it means there are no differences
             // for this file relative to the parent(s). Fallback to fetching file content directly.
@@ -1383,12 +1613,19 @@ export class JjService {
                 if (await this.fileExistsAtRevision(filePath, revision)) {
                     throw error;
                 }
+                fallbackFailed = true;
             }
         }
 
         const result = { left, right };
 
-        if (generation === this._diffCacheGeneration) {
+        if (
+            !fallbackFailed &&
+            generation === this._diffCacheGeneration &&
+            !this._disposed &&
+            (this._cacheEpoch === epoch ||
+                (isImmutableCommitId(revision) && this._immutableCacheEpoch === immutableEpoch))
+        ) {
             let contentMap = this._diffContentCache.get(revision);
             if (!contentMap) {
                 contentMap = new Map();
@@ -1441,6 +1678,8 @@ export class JjService {
     ): Promise<{ left: Uint8Array; right: Uint8Array }> {
         const generation = this._diffCacheGeneration;
         const start = performance.now();
+        const epoch = this._cacheEpoch;
+        const immutableEpoch = this._immutableCacheEpoch;
         const relativePath = await this.toRepoRelative(filePath);
 
         const revisionBinaryCache = this._diffBinaryCache.get(revision);
@@ -1493,6 +1732,7 @@ export class JjService {
             );
         }
 
+        let fallbackFailed = false;
         if (bothMissing) {
             try {
                 this.logger.debug(`getDiffBinaryContent fallback ${filePath} ${revision}`);
@@ -1500,6 +1740,7 @@ export class JjService {
                 left = bytes;
                 right = bytes;
             } catch {
+                fallbackFailed = true;
                 left = new Uint8Array(0);
                 right = new Uint8Array(0);
             }
@@ -1507,7 +1748,13 @@ export class JjService {
 
         const result = { left, right };
 
-        if (generation === this._diffCacheGeneration) {
+        if (
+            !fallbackFailed &&
+            generation === this._diffCacheGeneration &&
+            !this._disposed &&
+            (this._cacheEpoch === epoch ||
+                (isImmutableCommitId(revision) && this._immutableCacheEpoch === immutableEpoch))
+        ) {
             let binaryMap = this._diffBinaryCache.get(revision);
             if (!binaryMap) {
                 binaryMap = new Map();
@@ -1530,6 +1777,9 @@ export class JjService {
      * Extracts all changed files into a temporary directory using a single 'jj diffedit' call.
      */
     async getDiffForRevision(revision: string, force: boolean = false): Promise<{ tempDir: string; expires: number }> {
+        if (this._disposed) {
+            throw new Error('JjService is disposed');
+        }
         const start = performance.now();
         if (force) {
             this._diffCacheGeneration++;
@@ -1550,12 +1800,11 @@ export class JjService {
 
     private async _warmDiffCache(revision: string): Promise<{ tempDir: string; expires: number }> {
         const toolName = 'vscode-bulk-capture';
-        const toolConfig = this.getToolConfigArgs(toolName, HELPER_SCRIPT_TOKEN, [
-            '$left',
-            '$right',
-            `${SCRATCH_DIR_TOKEN}/left`,
-            `${SCRATCH_DIR_TOKEN}/right`,
-        ]);
+        const toolConfig = this.getScratchToolConfigArgs(
+            toolName,
+            ['$left', '$right', `${SCRATCH_DIR_TOKEN}/left`, `${SCRATCH_DIR_TOKEN}/right`],
+            'edit',
+        );
 
         // One host round trip: mkdtemp + mkdir left/right + resolve batch-diff + jj diffedit + marker check.
         // batch-diff exits 1 by design (to abort the diffedit); the `.complete` marker signals success.
@@ -1565,7 +1814,7 @@ export class JjService {
             {
                 scratchPrefix: 'jj-bulk-diff-',
                 subdirs: ['left', 'right'],
-                helperScript: 'batch-diff',
+                helper: 'batch-diff',
                 completionMarker: 'right/.complete',
             },
             {
@@ -1580,20 +1829,69 @@ export class JjService {
         };
     }
 
-    async clearCache(): Promise<void> {
+    private _deleteNonImmutableKeys<V>(cache: LruCache<string, V>, isImmutableKey: (key: string) => boolean): void {
+        for (const key of Array.from(cache.keys())) {
+            if (!isImmutableKey(key)) {
+                cache.delete(key);
+            }
+        }
+    }
+
+    async clearCache(options: JjClearCacheOptions = {}): Promise<void> {
         this._cacheEpoch++;
         this._diffCacheGeneration++;
-        this._logEntryCache.clear();
-        this._logRevsetPromise = undefined;
-        this._gitRoot = undefined;
-        this._gitRootPromise = undefined;
-        this._gitBlobHashCache.clear();
-        this._diffContentCache.clear();
-        this._diffBinaryCache.clear();
-        this._gitBlobContentCache.clear();
-        this._gitCommitDetailsCache.clear();
-        this._gitRangeFilesCache.clear();
-        await Promise.all([this._diffCache.clear(), this._changesCache.clear(), this._blameCache.clear()]);
+        this._clearLogEntryCaches();
+
+        const clearConfig =
+            options.includeConfig ||
+            options.includeImmutable ||
+            (this._logRevsetCache !== undefined && Date.now() >= this._logRevsetCache.expiresAt);
+        if (clearConfig) {
+            this._logRevsetCache = undefined;
+        }
+
+        if (options.includeImmutable) {
+            this._immutableCacheEpoch++;
+            this._gitRoot = undefined;
+            this._gitRootPromise = undefined;
+            this._gitBlobHashCache.clear();
+            this._diffContentCache.clear();
+            this._diffBinaryCache.clear();
+            this._gitBlobContentCache.clear();
+            this._gitCommitDetailsCache.clear();
+            this._gitRangeFilesCache.clear();
+            this._diffHunksCache.clear();
+            await Promise.all([this._diffCache.clear(), this._changesCache.clear(), this._blameCache.clear()]);
+            return;
+        }
+
+        if (this._gitRoot === null) {
+            this._gitRoot = undefined;
+        }
+        this._deleteNonImmutableKeys(this._gitBlobHashCache, isImmutableCommitId);
+        this._deleteNonImmutableKeys(this._gitBlobContentCache, isImmutableCommitId);
+        this._deleteNonImmutableKeys(this._gitCommitDetailsCache, isImmutableCommitId);
+        this._deleteNonImmutableKeys(this._diffContentCache, isImmutableCommitId);
+        this._deleteNonImmutableKeys(this._diffBinaryCache, isImmutableCommitId);
+        this._deleteNonImmutableKeys(this._gitRangeFilesCache, (key) => {
+            const parts = key.split('...');
+            return parts.length === 2 && isImmutableCommitId(parts[0]) && isImmutableCommitId(parts[1]);
+        });
+        for (const [key, entry] of Array.from(this._diffHunksCache.entries())) {
+            if (!entry.immutable) {
+                this._diffHunksCache.delete(key);
+            }
+        }
+        await Promise.all([
+            this._diffCache.deleteWhere((key) => !isImmutableCommitId(key)),
+            this._blameCache.clear(),
+            this._changesCache.clear(),
+        ]);
+    }
+
+    async dispose(): Promise<void> {
+        this._disposed = true;
+        await this.clearCache({ includeConfig: true, includeImmutable: true });
     }
 
     /**
@@ -1642,13 +1940,16 @@ export class JjService {
     }
 
     /**
-     * Atomic write operation for multiple files in a revision.
+     * Atomic binary-safe write operation for multiple files in a revision.
      * Serialized via a mutation queue to prevent divergent commits.
      */
-    async setFilesContent(revision: string, files: Map<string, string>): Promise<void> {
+    async setFilesBinaryContent(revision: string, files: Map<string, Uint8Array>): Promise<void> {
         if (files.size === 0) {
             return;
         }
+        const clonedEntries = Array.from(files.entries()).map(
+            ([filePath, content]) => [filePath, content.slice()] as const,
+        );
 
         return this.runRewritableMutation(async (ignoreImmutable) => {
             const hostPlatform = this.system.platform;
@@ -1656,28 +1957,31 @@ export class JjService {
                 pathJoin([this.system.fs.tempDir, 'jj-batch-edit-'], hostPlatform),
             );
             try {
-                const writePromises = Array.from(files.entries()).map(async ([filePath, content], idx) => {
+                const writePromises = clonedEntries.map(async ([filePath, content], idx) => {
                     const repoRelPath = normalizeRepoSeparators(
                         await this.toRepoRelative(filePath),
                         this._pathPlatform,
                     );
-                    const safeName = repoRelPath.replace(/[\\/]/g, '_');
-                    const tmpPath = pathJoin([tempDir, `src_${idx}_${safeName}`], hostPlatform);
-                    await this.system.fs.writeTextFile(tmpPath, content);
-                    return { repoRelPath, tmpPath };
+                    const tmpPath = pathJoin([tempDir, `src_${idx}`], hostPlatform);
+                    await this.system.fs.writeBinaryFile(tmpPath, content);
+                    return { repoRelPath, src: pathNormalize(tmpPath, hostPlatform) };
                 });
 
                 const fileList = await Promise.all(writePromises);
+                const manifestPath = pathJoin([tempDir, 'manifest.json'], hostPlatform);
+                await this.system.fs.writeTextFile(
+                    manifestPath,
+                    JSON.stringify({ files: fileList.map((f) => ({ src: f.src, dest: f.repoRelPath })) }),
+                );
 
-                const normalizedScriptPath = await this.system.process.getHelperScriptPath('batch-edit');
+                const helper = await this.system.process.getHelperCommand('batch-edit');
                 const toolName = 'vscode-batch-write';
-
-                const argsTemplate = ['$left', '$right'];
-                for (const f of fileList) {
-                    argsTemplate.push(pathNormalize(f.tmpPath, hostPlatform));
-                    argsTemplate.push(f.repoRelPath);
-                }
-                const toolConfig = this.getToolConfigArgs(toolName, normalizedScriptPath, argsTemplate);
+                const toolConfig = this.getToolConfigArgs(
+                    toolName,
+                    helper,
+                    ['$left', '$right', '--manifest', pathNormalize(manifestPath, hostPlatform)],
+                    'edit',
+                );
 
                 await this.runInternal(
                     'diffedit',
@@ -1690,12 +1994,28 @@ export class JjService {
                         '--',
                         ...fileList.map((f) => formatRootFileFileset(f.repoRelPath)),
                     ],
-                    { isMutation: true, ignoreImmutable, label: 'setFilesContent' },
+                    { isMutation: true, ignoreImmutable, label: 'setFilesBinaryContent' },
                 );
             } finally {
                 await this.system.fs.rm(tempDir, { recursive: true, force: true }).catch(() => {});
             }
         });
+    }
+
+    /**
+     * Atomic write operation for multiple UTF-8 text files in a revision.
+     * Serialized via a mutation queue to prevent divergent commits.
+     */
+    async setFilesContent(revision: string, files: Map<string, string>): Promise<void> {
+        if (files.size === 0) {
+            return;
+        }
+        const encoder = new TextEncoder();
+        const binaryFiles = new Map<string, Uint8Array>();
+        for (const [filePath, content] of files) {
+            binaryFiles.set(filePath, encoder.encode(content));
+        }
+        return this.setFilesBinaryContent(revision, binaryFiles);
     }
 
     /**
@@ -1889,6 +2209,15 @@ export class JjService {
         } catch {
             return undefined;
         }
+    }
+
+    async hasChildren(revision: string = '@'): Promise<boolean> {
+        const output = await this.run(
+            'log',
+            ['-r', `children(${revision})`, '-n', '1', '--no-graph', '-T', 'change_id ++ "\\n"'],
+            { useCachedSnapshot: true, label: 'hasChildren' },
+        );
+        return output.trim().length > 0;
     }
 
     async getChildren(revision: string = '@'): Promise<string[]> {
@@ -2203,12 +2532,11 @@ export class JjService {
         }
 
         const toolName = 'vscode-bulk-capture';
-        const toolConfig = this.getToolConfigArgs(toolName, HELPER_SCRIPT_TOKEN, [
-            '$left',
-            '$right',
-            `${SCRATCH_DIR_TOKEN}/left`,
-            `${SCRATCH_DIR_TOKEN}/right`,
-        ]);
+        const toolConfig = this.getScratchToolConfigArgs(
+            toolName,
+            ['$left', '$right', `${SCRATCH_DIR_TOKEN}/left`, `${SCRATCH_DIR_TOKEN}/right`],
+            'edit',
+        );
 
         const result = await this.runInScratchDir(
             'diffedit',
@@ -2227,7 +2555,7 @@ export class JjService {
             {
                 scratchPrefix: 'jj-file-bin-',
                 subdirs: ['left', 'right'],
-                helperScript: 'batch-diff',
+                helper: 'batch-diff',
                 completionMarker: 'right/.complete',
             },
             {
@@ -2318,8 +2646,9 @@ export class JjService {
             const heads = await this.system.fs.readdir(pathJoin([storePath, 'op_heads', 'heads'], platform));
             return heads.sort();
         } catch {
+            const repoRoot = await this.getRepoRoot();
             const checkoutBytes = await this.system.fs.readBinaryFile(
-                pathJoin([this.workspaceRoot, '.jj', 'working_copy', 'checkout'], platform),
+                pathJoin([repoRoot, '.jj', 'working_copy', 'checkout'], platform),
             );
             const hex = Array.from(checkoutBytes, (b) => b.toString(16).padStart(2, '0')).join('');
             return [hex];
@@ -2523,43 +2852,59 @@ export class JjService {
      * @param ranges 0-indexed line ranges in the 'revision' to move.
      * @param revision The revision to move changes from (default: @).
      */
-    async squashSelectionIntoParent(
-        fileRelPath: string,
-        ranges: SelectionRange[],
-        revision: string = '@',
-    ): Promise<void> {
-        return this.squashSelectionIntoAncestor(fileRelPath, ranges, revision);
+    async squashSelectionIntoParent(filePath: string, ranges: SelectionRange[], revision: string = '@'): Promise<void> {
+        return this.squashSelectionIntoAncestor(filePath, ranges, revision);
     }
 
     async squashSelectionIntoAncestor(
-        fileRelPath: string,
+        filePath: string,
         ranges: SelectionRange[],
         revision: string = '@',
         intoRevision?: string,
     ): Promise<void> {
-        const parentRev = intoRevision ?? `(${revision})-`;
-        const sources = await this.getLog({ revision: `(${revision})`, omitChanges: true });
-        const targets = await this.getLog({
-            revision: `(${parentRev}) & (ancestors(${revision}) ~ (${revision})) & mutable()`,
-            omitChanges: true,
-        });
-        if (sources.length !== 1 || sources[0].is_immutable || targets.length !== 1) {
-            throw new Error('Selection squash requires one mutable source and one mutable ancestor.');
-        }
-        const { left: baseContent } = await this.getDiffContent(revision, fileRelPath);
-        const diffOutput = await this.getDiff(revision, fileRelPath);
+        return this.runRewritableMutation(async (ignoreImmutable) => {
+            const parentRev = intoRevision ?? `(${revision})-`;
+            const repoRelPath = normalizeRepoSeparators(await this.toRepoRelative(filePath), this._pathPlatform);
+            const shouldSnapshotWorkingCopy = revision === '@';
+            let diffOutput: string;
+            try {
+                diffOutput = await this.runInternal(
+                    'diff',
+                    ['--git', '-r', revision, '--', formatRootFileFileset(repoRelPath)],
+                    {
+                        useCachedSnapshot: !shouldSnapshotWorkingCopy,
+                        label: 'squashSelectionIntoParent:diff',
+                    },
+                );
+            } finally {
+                if (shouldSnapshotWorkingCopy) {
+                    // Always invalidate after a snapshotting diff so caches populated at an
+                    // earlier op head (or before a snapshot-only refresh/failed diff) cannot
+                    // be mixed with the freshly snapshotted diff output.
+                    await this.clearCache().catch((err) => this.logger.warn(`Warning: failed to clear cache: ${err}`));
+                }
+            }
+            const sources = await this.getLog({ revision: `(${revision})`, omitChanges: true });
+            const targets = await this.getLog({
+                revision: `(${parentRev}) & (ancestors(${revision}) ~ (${revision})) & mutable()`,
+                omitChanges: true,
+            });
+            if (sources.length !== 1 || sources[0].is_immutable || targets.length !== 1) {
+                throw new Error('Selection squash requires one mutable source and one mutable ancestor.');
+            }
+            const { left: baseContent } = await this.getDiffContent(revision, filePath);
 
-        const wantedContent = PatchHelper.applySelectedLines(baseContent, diffOutput, ranges);
+            const wantedContent = PatchHelper.applySelectedLines(baseContent, diffOutput, ranges);
 
-        await this.runRewritableMutation((ignoreImmutable) =>
-            this.runPartialSquash(
+            await this.runPartialSquash(
                 sources[0].commit_id,
                 targets[0].commit_id,
-                fileRelPath,
+                filePath,
                 wantedContent,
                 ignoreImmutable,
-            ),
-        );
+                repoRelPath,
+            );
+        });
     }
 
     private async runPartialSquash(
@@ -2568,9 +2913,11 @@ export class JjService {
         filePath: string,
         wantedContent: string,
         ignoreImmutable: boolean,
+        precomputedRepoRelPath?: string,
     ): Promise<void> {
         const hostPlatform = this.system.platform;
-        const repoRelPath = normalizeRepoSeparators(await this.toRepoRelative(filePath), this._pathPlatform);
+        const repoRelPath =
+            precomputedRepoRelPath ?? normalizeRepoSeparators(await this.toRepoRelative(filePath), this._pathPlatform);
         const tmpDir = await this.system.fs.mkdtemp(
             pathJoin([this.system.fs.tempDir, 'jj-partial-squash-'], hostPlatform),
         );
@@ -2579,13 +2926,13 @@ export class JjService {
         try {
             await this.system.fs.writeTextFile(tmpFile, wantedContent);
             const toolName = 'partial-squash';
-            const normalizedScriptPath = await this.system.process.getHelperScriptPath('batch-edit');
-            const toolConfig = this.getToolConfigArgs(toolName, normalizedScriptPath, [
-                '$left',
-                '$right',
-                pathNormalize(tmpFile, hostPlatform),
-                repoRelPath,
-            ]);
+            const helper = await this.system.process.getHelperCommand('batch-edit');
+            const toolConfig = this.getToolConfigArgs(
+                toolName,
+                helper,
+                ['$left', '$right', pathNormalize(tmpFile, hostPlatform), repoRelPath],
+                'edit',
+            );
 
             // squash --from X --into Y --tool ...
             const args = [
@@ -2600,7 +2947,11 @@ export class JjService {
                 formatRootFileFileset(repoRelPath),
             ];
 
-            await this.runInternal('squash', args, { isMutation: true, ignoreImmutable });
+            await this.runInternal('squash', args, {
+                isMutation: true,
+                ignoreImmutable,
+                label: 'squashSelectionIntoParent',
+            });
         } finally {
             await this.system.fs.rm(tmpDir, { recursive: true, force: true }).catch(() => {});
         }
@@ -2621,24 +2972,22 @@ export class JjService {
         return this.run('absorb', args, { isMutation: true, label: 'absorb' });
     }
 
-    private _gitBlobHashCache = new Map<string, Map<string, string | null>>();
+    private _gitBlobHashCache = new LruCache<string, Map<string, string | null>>({ maxEntries: 200 });
 
     async getGitBlobHashes(commitId: string, filePaths: string[]): Promise<Map<string, string>> {
         if (filePaths.length === 0) {
             return new Map();
         }
 
-        let commitCache = this._gitBlobHashCache.get(commitId);
-        if (!commitCache) {
-            commitCache = new Map<string, string | null>();
-            this._gitBlobHashCache.set(commitId, commitCache);
-        }
+        const epoch = this._cacheEpoch;
+        const immutableEpoch = this._immutableCacheEpoch;
+        const existingCache = this._gitBlobHashCache.get(commitId);
 
         const missingPaths: string[] = [];
         const resultMap = new Map<string, string>();
 
         for (const filePath of filePaths) {
-            const cachedSha = commitCache.get(filePath);
+            const cachedSha = existingCache?.get(filePath);
             if (cachedSha !== undefined) {
                 if (cachedSha !== null) {
                     resultMap.set(filePath, cachedSha);
@@ -2675,6 +3024,16 @@ export class JjService {
                 },
             );
 
+            const canStore =
+                !this._disposed &&
+                (this._cacheEpoch === epoch ||
+                    (isImmutableCommitId(commitId) && this._immutableCacheEpoch === immutableEpoch));
+            let commitCache = canStore ? this._gitBlobHashCache.get(commitId) : undefined;
+            if (canStore && !commitCache) {
+                commitCache = new Map<string, string | null>();
+                this._gitBlobHashCache.set(commitId, commitCache);
+            }
+
             // Output format: <mode> blob <sha> <tab><path>
             // 100644 blob 3a8500ab7725f03cca3806ee9ebaf7b4b53c3ca6    vitest.config.js
 
@@ -2693,16 +3052,18 @@ export class JjService {
                     const pathPart = line.substring(line.indexOf('\t') + 1);
                     const cleanPath = unquoteGitPath(pathPart);
 
-                    commitCache.set(cleanPath, sha);
+                    commitCache?.set(cleanPath, sha);
                     resultMap.set(cleanPath, sha);
                     foundPaths.add(cleanPath);
                 }
             }
 
             // Negative cache requested paths absent from ls-tree
-            for (const path of missingPaths) {
-                if (!foundPaths.has(path)) {
-                    commitCache.set(path, null);
+            if (commitCache) {
+                for (const path of missingPaths) {
+                    if (!foundPaths.has(path)) {
+                        commitCache.set(path, null);
+                    }
                 }
             }
         } catch (err) {
@@ -2714,18 +3075,9 @@ export class JjService {
         return resultMap;
     }
 
-    private _diffHunksCache = new Map<string, DiffHunkRange[] | null>();
-    private static readonly MAX_DIFF_HUNKS_CACHE_KEYS = 500;
-
-    private _setDiffHunksCache(key: string, value: DiffHunkRange[] | null): void {
-        if (this._diffHunksCache.size >= JjService.MAX_DIFF_HUNKS_CACHE_KEYS) {
-            const firstKey = this._diffHunksCache.keys().next().value;
-            if (firstKey !== undefined) {
-                this._diffHunksCache.delete(firstKey);
-            }
-        }
-        this._diffHunksCache.set(key, value);
-    }
+    private _diffHunksCache = new LruCache<string, { value: DiffHunkRange[] | null; immutable: boolean }>({
+        maxEntries: 500,
+    });
 
     /**
      * Computes zero-context unified diff hunks (`git diff -U0`) between two commits
@@ -2752,11 +3104,11 @@ export class JjService {
         for (const filePath of filePaths) {
             const cacheKey = `commit:${fromCommitId}:${toCommitId}:${filePath}`;
             const cached = this._diffHunksCache.get(cacheKey);
-            if (cached === null) {
+            if (cached?.value === null) {
                 return undefined;
             }
             if (cached !== undefined) {
-                resultMap.set(filePath, cached);
+                resultMap.set(filePath, cached.value);
             } else {
                 missingPaths.push(filePath);
             }
@@ -2765,6 +3117,10 @@ export class JjService {
         if (missingPaths.length === 0) {
             return resultMap;
         }
+
+        const isImmutablePair = isImmutableCommitId(fromCommitId) && isImmutableCommitId(toCommitId);
+        const epoch = this._cacheEpoch;
+        const immutableEpoch = this._immutableCacheEpoch;
 
         try {
             const filesets = missingPaths.map((p) =>
@@ -2777,15 +3133,28 @@ export class JjService {
             );
 
             const parsedByFile = parseMultiFileDiffHunks(stdout, this._pathPlatform);
+            const canStore =
+                !this._disposed &&
+                (this._cacheEpoch === epoch || (isImmutablePair && this._immutableCacheEpoch === immutableEpoch));
             for (const filePath of missingPaths) {
                 const hunks = parsedByFile.get(filePath) ?? [];
-                this._setDiffHunksCache(`commit:${fromCommitId}:${toCommitId}:${filePath}`, hunks);
+                if (canStore) {
+                    this._diffHunksCache.set(`commit:${fromCommitId}:${toCommitId}:${filePath}`, {
+                        value: hunks,
+                        immutable: isImmutablePair,
+                    });
+                }
                 resultMap.set(filePath, hunks);
             }
             return resultMap;
         } catch {
-            for (const filePath of missingPaths) {
-                this._setDiffHunksCache(`commit:${fromCommitId}:${toCommitId}:${filePath}`, null);
+            if (!this._disposed && this._cacheEpoch === epoch) {
+                for (const filePath of missingPaths) {
+                    this._diffHunksCache.set(`commit:${fromCommitId}:${toCommitId}:${filePath}`, {
+                        value: null,
+                        immutable: false,
+                    });
+                }
             }
             return undefined;
         }
@@ -2803,8 +3172,12 @@ export class JjService {
         const cacheKey = `blob:${fromSpec}:${toSpec}`;
         const cached = this._diffHunksCache.get(cacheKey);
         if (cached !== undefined) {
-            return cached ?? undefined;
+            return cached.value ?? undefined;
         }
+
+        const isImmutablePair = isImmutableBlobSpec(fromSpec) && isImmutableBlobSpec(toSpec);
+        const epoch = this._cacheEpoch;
+        const immutableEpoch = this._immutableCacheEpoch;
 
         try {
             const gitRoot = await this.getGitRoot();
@@ -2829,10 +3202,17 @@ export class JjService {
             );
 
             const hunks = parseDiffHunks(res.stdout);
-            this._setDiffHunksCache(cacheKey, hunks);
+            if (
+                !this._disposed &&
+                (this._cacheEpoch === epoch || (isImmutablePair && this._immutableCacheEpoch === immutableEpoch))
+            ) {
+                this._diffHunksCache.set(cacheKey, { value: hunks, immutable: isImmutablePair });
+            }
             return hunks;
         } catch {
-            this._setDiffHunksCache(cacheKey, null);
+            if (!this._disposed && this._cacheEpoch === epoch) {
+                this._diffHunksCache.set(cacheKey, { value: null, immutable: false });
+            }
             return undefined;
         }
     }
@@ -2851,6 +3231,10 @@ export class JjService {
         if (cached !== undefined) {
             return cached;
         }
+
+        const isImmutable = isImmutableCommitId(blobSha);
+        const epoch = this._cacheEpoch;
+        const immutableEpoch = this._immutableCacheEpoch;
 
         try {
             const gitRoot = await this.getGitRoot();
@@ -2872,7 +3256,12 @@ export class JjService {
                 },
             );
 
-            this._gitBlobContentCache.set(blobSha, res.stdout);
+            if (
+                !this._disposed &&
+                (this._cacheEpoch === epoch || (isImmutable && this._immutableCacheEpoch === immutableEpoch))
+            ) {
+                this._gitBlobContentCache.set(blobSha, res.stdout);
+            }
             return res.stdout;
         } catch (err) {
             this.logger.debug(`getGitBlobContent failed for ${blobSha}: ${getErrorMessage(err)}`);
@@ -2892,6 +3281,10 @@ export class JjService {
         if (cached !== undefined) {
             return cached;
         }
+
+        const isImmutable = isImmutableCommitId(commitId);
+        const epoch = this._cacheEpoch;
+        const immutableEpoch = this._immutableCacheEpoch;
 
         const gitRoot = await this.getGitRoot();
         if (!gitRoot) {
@@ -2927,7 +3320,12 @@ export class JjService {
             const description = (tokens[0] ?? '').replace(/\r?\n$/, '');
             const files = parseGitRawFiles(tokens, 1, this._pathPlatform);
             const details: GitCommitDetails = { description, files };
-            this._gitCommitDetailsCache.set(commitId, details);
+            if (
+                !this._disposed &&
+                (this._cacheEpoch === epoch || (isImmutable && this._immutableCacheEpoch === immutableEpoch))
+            ) {
+                this._gitCommitDetailsCache.set(commitId, details);
+            }
             return details;
         } catch (err) {
             this.logger.debug(`getGitCommitDetails failed for ${commitId}: ${getErrorMessage(err)}`);
@@ -2951,6 +3349,10 @@ export class JjService {
         if (cached !== undefined) {
             return cached;
         }
+
+        const isImmutablePair = isImmutableCommitId(baseCommitId) && isImmutableCommitId(headCommitId);
+        const epoch = this._cacheEpoch;
+        const immutableEpoch = this._immutableCacheEpoch;
 
         const gitRoot = await this.getGitRoot();
         if (!gitRoot) {
@@ -2981,7 +3383,12 @@ export class JjService {
             );
 
             const files = parseGitRawFiles(res.stdout.split('\0'), 0, this._pathPlatform);
-            this._gitRangeFilesCache.set(cacheKey, files);
+            if (
+                !this._disposed &&
+                (this._cacheEpoch === epoch || (isImmutablePair && this._immutableCacheEpoch === immutableEpoch))
+            ) {
+                this._gitRangeFilesCache.set(cacheKey, files);
+            }
             return files;
         } catch (err) {
             this.logger.debug(`getGitRangeFiles failed for ${cacheKey}: ${getErrorMessage(err)}`);

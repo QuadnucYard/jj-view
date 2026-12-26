@@ -11,7 +11,7 @@ import type { CodeForgeProvider } from '../core/code-forge-provider';
 import type { CodeForgeProviderFactory } from '../core/code-forge-provider-factory';
 import { CodeForgeRegistry } from '../core/code-forge-registry';
 import type { CodeForgeService } from '../core/code-forge-service';
-import { getSquashEditorScope, getSquashStorageDir, isSquashInProgress } from '../core/commands/squash-revision';
+import { isSquashInProgress } from '../core/commands/squash-revision';
 import { CommentsManager } from '../core/comments-manager';
 import { GerritProvider } from '../core/gerrit-provider';
 import { GitHubProvider } from '../core/github-provider';
@@ -24,7 +24,9 @@ import type { JjRepository } from '../core/jj-repository';
 import { JjRepositoryManager } from '../core/jj-repository-manager';
 import { JjViewFsService } from '../core/jj-view-fs-service';
 import { configureL10n, t } from '../core/l10n';
+import { pathJoin } from '../core/path-utils';
 import type { ScmModel } from '../core/scm-model';
+import { findRepositoryForSquashMsgUri, getSquashStorageDir } from '../core/squash-storage';
 import { resolveJjBinary } from '../utils/binary-utils';
 import { toError } from '../utils/error-utils';
 import { type LoggerChannel, OutputChannel } from '../utils/output-channel';
@@ -236,7 +238,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Api> {
                     e.affectsConfiguration('jj-view.minChangeIdLength') ||
                     e.affectsConfiguration('jj-view.logTheme')
                 ) {
-                    await commitDetailsProvider.refresh();
+                    await commitDetailsProvider.refresh({ clearCache: false });
                 }
             }),
         );
@@ -393,14 +395,25 @@ export async function activate(context: vscode.ExtensionContext): Promise<Api> {
                 if (!(tab.input instanceof vscode.TabInputText)) {
                     continue;
                 }
-                const tempDir = hostEnvironment.system.fs.tempDir;
-                const owner = getSquashEditorScope(repositoryManager.repositories, tab.input.uri, tempDir)?.repo;
-                if (!owner || isSquashInProgress(owner.rootUri.fsPath)) {
+                const matchedRepo = findRepositoryForSquashMsgUri(tab.input.uri, repositoryManager.repositories, {
+                    tempDir: hostEnvironment.system.fs.tempDir,
+                    platform: hostEnvironment.system.platform,
+                });
+                if (!matchedRepo) {
                     continue;
                 }
-                const storageDir = getSquashStorageDir(owner.rootUri.fsPath, tempDir);
+                const storageDir = getSquashStorageDir(
+                    matchedRepo.rootUri.fsPath,
+                    matchedRepo.jj.system.fs.tempDir ?? hostEnvironment.system.fs.tempDir,
+                );
+                const metaPath = pathJoin([storageDir, 'SQUASH_META.json'], hostEnvironment.system.platform);
+
                 try {
-                    await fs.access(path.join(storageDir, 'SQUASH_META.json'));
+                    await fs.access(metaPath);
+                    if (isSquashInProgress(matchedRepo.rootUri.fsPath, hostEnvironment.system.platform)) {
+                        continue;
+                    }
+
                     await vscode.commands.executeCommand('jj-view.completeSquashRevision', tab.input.uri);
                 } catch {
                     // No pending squash, ignore
@@ -536,14 +549,12 @@ export async function activate(context: vscode.ExtensionContext): Promise<Api> {
             scmWorkspacePickers.set(repo.rootUri.fsPath, picker);
             context.subscriptions.push(
                 repo.onDidStatusChange(() => {
-                    if (repositoryManager.focusedRepository?.rootUri.fsPath === repo.rootUri.fsPath) {
-                        commitDetailsProvider.refresh().catch((err) => {
-                            outputChannel.error(
-                                '[Extension] Failed to refresh commit details on status change',
-                                toError(err),
-                            );
-                        });
-                    }
+                    commitDetailsProvider.refresh({ clearCache: false, repo }).catch((err) => {
+                        outputChannel.error(
+                            '[Extension] Failed to refresh commit details on status change',
+                            toError(err),
+                        );
+                    });
                 }),
             );
             void picker.restore();
@@ -590,7 +601,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Api> {
         repositoryManager.onDidChangeFocusedRepository((repo) => {
             focusedRepoActiveProviderSub?.dispose();
             if (repo) {
-                commitDetailsProvider.refresh().catch((err) => {
+                commitDetailsProvider.refresh({ clearCache: false, repo }).catch((err) => {
                     outputChannel.error('[Extension] Failed to refresh commit details for focused repo', toError(err));
                 });
                 const scm = scmProviders.get(repo.rootUri.fsPath);
@@ -601,9 +612,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<Api> {
                 focusedRepoActiveProviderSub = repo.codeForge.onDidActiveProviderChange((provider) => {
                     updateContextKeys(provider);
                 });
-                // Force active provider detection for the focused repo and then update context keys immediately
+                // Reuse throttled active provider detection when focus changes
                 repo.codeForge
-                    .detectActiveProvider(true)
+                    .detectActiveProvider(false)
                     .then(() => {
                         if (repositoryManager.focusedRepository === repo) {
                             updateContextKeys(repo.codeForge.activeProvider);

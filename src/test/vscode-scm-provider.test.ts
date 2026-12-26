@@ -17,6 +17,7 @@ import { NodeHostSystem } from '../core/host/node-host-system';
 import { ScmContextValue } from '../core/jj-context-keys';
 import { JjRepositoryManager } from '../core/jj-repository-manager';
 import { Uri } from '../core/uri-utils';
+import type { VsCodeEditFsProvider } from '../vscode/providers/vscode-edit-fs-provider';
 import { VsCodeScmProvider } from '../vscode/providers/vscode-scm-provider';
 import { FakeHostEnvironment } from './fake-host-environment';
 import { buildGraph, TestRepo } from './test-repo';
@@ -27,6 +28,7 @@ describe('VsCodeScmProvider Unit Tests', () => {
     let repositoryManager: JjRepositoryManager;
     let host: FakeHostEnvironment;
     let scmProvider: VsCodeScmProvider;
+    const invalidateCache = vi.fn();
 
     beforeEach(async () => {
         vi.clearAllMocks();
@@ -59,7 +61,14 @@ describe('VsCodeScmProvider Unit Tests', () => {
             subscriptions: [],
         });
 
-        scmProvider = new VsCodeScmProvider(extensionContext, repo, outputChannel, repositoryManager);
+        scmProvider = new VsCodeScmProvider(
+            extensionContext,
+            repo,
+            outputChannel,
+            repositoryManager,
+            undefined,
+            createMock<VsCodeEditFsProvider>({ invalidateCache }),
+        );
         await repo.watcher.dispose();
         await repo.activeRefresh;
     });
@@ -94,6 +103,9 @@ describe('VsCodeScmProvider Unit Tests', () => {
         ]);
         await scmProvider.refresh({ forceSnapshot: true });
 
+        expect(invalidateCache).toHaveBeenCalledWith(
+            expect.objectContaining({ repoRoot: scmProvider.repo.rootUri.fsPath }),
+        );
         const originalUri = await scmProvider.provideOriginalResource(Uri.file(`${testRepo.path}/file.txt`));
         expect(originalUri?.scheme).toBe('jj-view');
         if (originalUri) {
@@ -336,6 +348,104 @@ describe('VsCodeScmProvider Unit Tests', () => {
         await scmProvider.refresh({ reason: 'after describe' });
 
         expect(getWorkingCopyGroup()?.label).toMatch(/^Working Copy: [a-z]+ - feat: describe working copy$/);
+    });
+
+    test('wires DAG canSquashIntoAncestor for merge working copy and sibling ancestors (#668)', async () => {
+        const ids = await buildGraph(testRepo, [
+            { label: 'main', description: 'immutable main', files: { 'main.txt': 'main\n' } },
+            { label: 'a1', parents: ['main'], description: 'sibling A', files: { 'a.txt': 'a\n' } },
+            { label: 'b1', parents: ['main'], description: 'sibling B', files: { 'b.txt': 'b\n' } },
+            {
+                label: 'wc',
+                parents: ['a1', 'b1'],
+                description: 'merge wc',
+                files: { 'wc.txt': 'wc\n' },
+                isCurrentWorkingCopy: true,
+            },
+        ]);
+        testRepo.config('revset-aliases."immutable_heads()"', `commit_id("${ids.main.commitId}")`);
+
+        await scmProvider.refresh({ forceSnapshot: true });
+
+        const groups = vi
+            .mocked(scmProvider.sourceControl.createResourceGroup)
+            .mock.results.filter(
+                (r): r is { type: 'return'; value: vscode.SourceControlResourceGroup } => r.type === 'return',
+            )
+            .map((r) => r.value);
+
+        const wcGroup = groups.find((g) => g.id === ScmContextValue.WorkingCopyGroup);
+        const wcCtx = wcGroup?.resourceStates[0]?.contextValue ?? '';
+        expect(wcCtx).not.toContain(ScmContextValue.ResourceAllowSquashIntoParent);
+        expect(wcCtx).toContain(ScmContextValue.ResourceAllowSquashIntoAncestor);
+
+        const ancestor0 = groups.find((g) => g.id === 'ancestor-0');
+        const ancestor1 = groups.find((g) => g.id === 'ancestor-1');
+        expect(ancestor0?.resourceStates[0]?.contextValue ?? '').not.toContain(
+            ScmContextValue.ResourceAllowSquashIntoAncestor,
+        );
+        expect(ancestor1?.resourceStates[0]?.contextValue ?? '').not.toContain(
+            ScmContextValue.ResourceAllowSquashIntoAncestor,
+        );
+    });
+
+    test('replaces mutable folder groups when the same ancestor becomes read-only', async () => {
+        const ids = await buildGraph(testRepo, [
+            { label: 'parent', files: { 'src/file.txt': 'original' } },
+            { label: 'wc', parents: ['parent'], isCurrentWorkingCopy: true },
+        ]);
+        host.config.set('scm.ancestorsRevset', '@-');
+        await scmProvider.refresh({ forceSnapshot: true });
+        const createGroup = vi.mocked(scmProvider.sourceControl.createResourceGroup);
+        expect(createGroup).toHaveBeenCalledWith('ancestor-0', expect.any(String));
+        testRepo.config('revset-aliases."immutable_heads()"', `commit_id("${ids.parent.commitId}")`);
+        await scmProvider.refresh({ forceSnapshot: true });
+        expect(createGroup).toHaveBeenCalledWith('ancestor-immutable-0', expect.any(String));
+    });
+
+    test('skips tracked revalidation only on exact unchanged file saved refreshes (#700)', async () => {
+        await buildGraph(testRepo, [
+            { label: 'parent', description: 'parent', files: { 'file.txt': 'v1\n' } },
+            {
+                label: 'wc',
+                parents: ['parent'],
+                description: 'wc',
+                files: { 'file.txt': 'v2\n' },
+                isCurrentWorkingCopy: true,
+            },
+        ]);
+        const updateSpy = vi.spyOn(scmProvider.decorationProvider, 'updateScmAndTrackedStatus');
+
+        await scmProvider.refresh({ forceSnapshot: true, reason: 'initialization' });
+        updateSpy.mockClear();
+
+        // Repeated exact 'file saved' with identical WC signature skips tracked revalidation
+        await scmProvider.refresh({ reason: 'file saved' });
+        expect(updateSpy).toHaveBeenLastCalledWith(expect.any(Map), { skipTrackedRevalidation: true });
+
+        // Coalesced reason containing another event revalidates
+        await scmProvider.refresh({ reason: 'file saved, jj operation' });
+        expect(updateSpy).toHaveBeenLastCalledWith(expect.any(Map), { skipTrackedRevalidation: false });
+
+        // Ignore file save reason revalidates
+        await scmProvider.refresh({ reason: 'ignore file saved' });
+        expect(updateSpy).toHaveBeenLastCalledWith(expect.any(Map), { skipTrackedRevalidation: false });
+
+        // Changing WC status signature on 'file saved' revalidates
+        testRepo.writeFile('extra.txt', 'new\n');
+        await scmProvider.refresh({ forceSnapshot: true, reason: 'file saved' });
+        expect(updateSpy).toHaveBeenLastCalledWith(expect.any(Map), { skipTrackedRevalidation: false });
+
+        // Saving again with the new stable signature skips again
+        await scmProvider.refresh({ reason: 'file saved' });
+        expect(updateSpy).toHaveBeenLastCalledWith(expect.any(Map), { skipTrackedRevalidation: true });
+
+        // Presence of a modified ignore file in WC forces revalidation even on 'file saved'
+        testRepo.writeFile('.gitignore', '*.log\n');
+        await scmProvider.refresh({ forceSnapshot: true, reason: 'file saved' });
+        expect(updateSpy).toHaveBeenLastCalledWith(expect.any(Map), { skipTrackedRevalidation: false });
+        await scmProvider.refresh({ reason: 'file saved' });
+        expect(updateSpy).toHaveBeenLastCalledWith(expect.any(Map), { skipTrackedRevalidation: false });
     });
 
     test('disposes all VS Code resources cleanly', () => {

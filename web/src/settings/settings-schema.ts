@@ -210,6 +210,8 @@ export function getLocalizedSettingTitle(setting: SettingDefinition): string {
             return t('Refresh Debounce Millis');
         case 'readTimeoutSeconds':
             return t('Read Timeout Seconds');
+        case 'mutationTimeoutSeconds':
+            return t('Mutation Timeout Seconds');
         case 'showProcessMonitorPanel':
             return t('Show Process Monitor Panel');
         case 'refreshDebounceMaxMultiplier':
@@ -244,6 +246,8 @@ export function getLocalizedSettingTitle(setting: SettingDefinition): string {
             return t('Min Change Id Length');
         case 'maxMutableAncestors':
             return t('Max Mutable Ancestors');
+        case 'scm.ancestorsRevset':
+            return t('SCM Ancestors Revset');
         case 'logTheme':
             return t('Log Theme');
         case 'graphLabelAlignment':

@@ -17,6 +17,7 @@ import {
     type EditorChatContextSelection,
     resolveDiffOrFileSelection,
 } from './chat-context-selection';
+import { buildDiffFileCacheKey } from './diff-cache-key';
 import { handleEditorKeyDown } from './editor-shortcuts';
 import { ensureHighlighterRegistered, getOrCreateDiffWorkerPool, isLightTheme } from './highlighter-setup';
 import {
@@ -244,8 +245,10 @@ function handleLineSelection(
     onSelectionChange?.(selectedRanges);
 }
 
+let isDestroyed = false;
+
 async function handleSave(): Promise<void> {
-    if (!onSave || isSaving || !isDirty) {
+    if (!onSave || isSaving || !isDirty || isDestroyed) {
         return;
     }
 
@@ -255,6 +258,9 @@ async function handleSave(): Promise<void> {
         isSaving = true;
         saveMessage = t('Saving...');
         await onSave(savingContent);
+        if (isDestroyed) {
+            return;
+        }
         if (currentContent === savingContent) {
             isDirty = false;
             lastLoadedModified = currentContent;
@@ -276,10 +282,12 @@ async function handleSave(): Promise<void> {
             }
         }, 2000);
     } catch {
-        saveMessage = t('Failed to save');
+        if (!isDestroyed) {
+            saveMessage = t('Failed to save');
+        }
     } finally {
         isSaving = false;
-        if (shouldRescheduleSave && !saveDebounceTimer) {
+        if (!isDestroyed && shouldRescheduleSave && !saveDebounceTimer) {
             scheduleAutoSave();
         }
     }
@@ -348,22 +356,12 @@ function renderDiff(): void {
 
     const contentToRender = untrack(() => currentContent);
 
-    const isAdded = fileStatus === 'added' || (!originalContent && Boolean(contentToRender));
-    const isDeleted = fileStatus === 'deleted' || (Boolean(originalContent) && !contentToRender);
-    const oldFile = isAdded
-        ? null
-        : {
-              name: cleanName,
-              contents: originalContent,
-              cacheKey: `${cleanName}:orig:${originalContent.length}`,
-          };
-    const newFile = isDeleted
-        ? null
-        : {
-              name: cleanName,
-              contents: contentToRender,
-              cacheKey: `${cleanName}:mod:${contentToRender.length}`,
-          };
+    const { isDeleted, oldFile, newFile } = buildDiffFileDescriptors(
+        cleanName,
+        originalContent,
+        contentToRender,
+        fileStatus,
+    );
     // Parse once so we hold the exact diff object the worker pool caches under;
     // that lets us await its highlight before attaching the editor (see below).
     const fileDiff = parseDiffFromFile(oldFile, newFile);
@@ -468,6 +466,26 @@ async function attachEditorWhenHighlighted(
     }
 }
 
+function buildDiffFileDescriptors(cleanName: string, orig: string, mod: string, status: Props['fileStatus']) {
+    const isAdded = status === 'added' || (!orig && Boolean(mod));
+    const isDeleted = status === 'deleted' || (Boolean(orig) && !mod);
+    const oldFile = isAdded
+        ? null
+        : {
+              name: cleanName,
+              contents: orig,
+              cacheKey: buildDiffFileCacheKey(cleanName, 'orig', orig),
+          };
+    const newFile = isDeleted
+        ? null
+        : {
+              name: cleanName,
+              contents: mod,
+              cacheKey: buildDiffFileCacheKey(cleanName, 'mod', mod),
+          };
+    return { isDeleted, oldFile, newFile };
+}
+
 function setDiffStyle(style: 'split' | 'unified'): void {
     if (diffStyle === style) {
         return;
@@ -484,22 +502,7 @@ function setDiffStyle(style: 'split' | 'unified'): void {
         fileDiffInstance.setOptions(buildFileDiffOptions(effectiveTheme, themeType));
         const contentToRender = untrack(() => currentContent);
         const cleanName = filename.replace(/\s*\([^)]*\)$/, '').trim();
-        const isAdded = fileStatus === 'added' || (!originalContent && Boolean(contentToRender));
-        const isDeleted = fileStatus === 'deleted' || (Boolean(originalContent) && !contentToRender);
-        const oldFile = isAdded
-            ? null
-            : {
-                  name: cleanName,
-                  contents: originalContent,
-                  cacheKey: `${cleanName}:orig:${originalContent.length}`,
-              };
-        const newFile = isDeleted
-            ? null
-            : {
-                  name: cleanName,
-                  contents: contentToRender,
-                  cacheKey: `${cleanName}:mod:${contentToRender.length}`,
-              };
+        const { oldFile, newFile } = buildDiffFileDescriptors(cleanName, originalContent, contentToRender, fileStatus);
         fileDiffInstance.render({
             containerWrapper: containerEl,
             forceRender: true,
@@ -671,6 +674,7 @@ onMount(() => {
 });
 
 onDestroy(() => {
+    isDestroyed = true;
     if (typeof window !== 'undefined') {
         window.removeEventListener('keydown', handleKeyDown, true);
     }

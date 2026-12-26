@@ -8,9 +8,34 @@ import { toError } from '../utils/error-utils';
 import type { LoggerChannel } from '../utils/output-channel';
 import { DirectoryWatcher } from './directory-watcher';
 import type { HostDisposable, HostEnvironment } from './host/host-environment';
+import type { HostPlatform } from './host/host-system';
 import type { JjService } from './jj-service';
-import { isWindowsPlatform, pathBasename, pathIsAbsolute, pathJoin, pathRelative } from './path-utils';
+import {
+    isWindowsPlatform,
+    normalizeRepoSeparators,
+    pathBasename,
+    pathIsAbsolute,
+    pathJoin,
+    pathRelative,
+    toFsComparisonKey,
+} from './path-utils';
 import { Poller } from './poller';
+import { isInsideRelativePath, resolvePathAgainstRealRootAsync, type Uri } from './uri-utils';
+
+/**
+ * Returns true when `relativePath` is an ignore configuration file whose edits
+ * can alter tracked/ignored file decorations even without changing status entries.
+ */
+export function isIgnoreConfigFile(relativePath: string, platform?: HostPlatform | string): boolean {
+    const baseName = pathBasename(relativePath, platform).toLowerCase();
+    if (baseName === '.gitignore' || baseName === '.jjignore') {
+        return true;
+    }
+    const normalized = normalizeRepoSeparators(relativePath, platform)
+        .replace(/^(?:\.\/|\/)+/, '')
+        .toLowerCase();
+    return normalized === '.git/info/exclude';
+}
 
 export class ChangeDetectionManager implements HostDisposable {
     private _disposed = false;
@@ -108,23 +133,7 @@ export class ChangeDetectionManager implements HostDisposable {
         if (this.host.documents.onDidSaveDocument) {
             this.disposables.push(
                 this.host.documents.onDidSaveDocument((uri) => {
-                    if (this._disposed) {
-                        return;
-                    }
-                    if (uri.scheme !== 'file') {
-                        return;
-                    }
-                    const { fsPath } = uri;
-                    const platform = this.host.system?.platform;
-                    const jjInternalPattern = isWindowsPlatform(platform) ? /[\\/]\.jj[\\/]/ : /\/\.jj\//;
-                    if (jjInternalPattern.test(fsPath)) {
-                        return;
-                    }
-                    const relative = pathRelative(this.workspaceRoot, fsPath, platform);
-                    if (relative.startsWith('..') || pathIsAbsolute(relative, platform)) {
-                        return;
-                    }
-                    this.triggerRefresh({ forceSnapshot: true, reason: 'file saved' });
+                    this._handleDocumentSave(uri);
                 }),
             );
         }
@@ -163,6 +172,60 @@ export class ChangeDetectionManager implements HostDisposable {
             .catch((err) => {
                 this.outputChannel.error(`[ChangeDetectionManager] Error during initialization: ${err}`);
             });
+    }
+
+    private _handleDocumentSave(uri: Uri): void {
+        if (this._disposed || uri.scheme !== 'file') {
+            return;
+        }
+        const platform = this.host.system?.platform;
+        const cmpRoot = toFsComparisonKey(this.workspaceRoot, platform);
+        const cmpPath = toFsComparisonKey(uri.fsPath, platform);
+        const lexicalRelative = pathRelative(cmpRoot, cmpPath, platform);
+        if (isInsideRelativePath(lexicalRelative, platform)) {
+            this._triggerSaveRefreshForRelativePath(lexicalRelative, platform);
+            return;
+        }
+        void this._resolveSymlinkedSaveAndRefresh(uri.fsPath, platform);
+    }
+
+    private async _resolveSymlinkedSaveAndRefresh(fsPath: string, platform?: HostPlatform | string): Promise<void> {
+        if (this._disposed || !this.host.system?.fs) {
+            return;
+        }
+        try {
+            const workspaceReal = await this.jj.getWorkspaceReal();
+            if (this._disposed) {
+                return;
+            }
+            const resolution = await resolvePathAgainstRealRootAsync(
+                fsPath,
+                workspaceReal,
+                this.host.system.fs,
+                platform,
+            );
+            if (this._disposed || !resolution?.inside) {
+                return;
+            }
+            this._triggerSaveRefreshForRelativePath(resolution.relativePath, platform);
+        } catch {
+            // Ignore unresolvable external paths.
+        }
+    }
+
+    private _triggerSaveRefreshForRelativePath(relative: string, platform?: HostPlatform | string): void {
+        const normalizedRel = normalizeRepoSeparators(relative, platform).replace(/^\/+/, '');
+        const cmpRel =
+            isWindowsPlatform(platform) || platform === 'darwin' ? normalizedRel.toLowerCase() : normalizedRel;
+        if (cmpRel === '.jj' || cmpRel.startsWith('.jj/') || cmpRel.includes('/.jj/')) {
+            return;
+        }
+        const payload = isIgnoreConfigFile(normalizedRel, platform)
+            ? { forceSnapshot: true, reason: 'ignore file saved' }
+            : { forceSnapshot: true, reason: 'file saved', skipIfOpUnchanged: true };
+        void this.triggerRefresh(payload)?.catch((err: unknown) => {
+            this.outputChannel.error?.(`[ChangeDetectionManager] Save refresh failed: ${err}`);
+        });
     }
 
     public async awaitWatchersReady(): Promise<void> {
