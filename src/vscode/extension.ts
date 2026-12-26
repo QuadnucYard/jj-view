@@ -269,7 +269,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Api> {
                 return;
             }
 
-            const providerId = activeProvider.id;
+            const providerId = activeProvider.authScopeId ?? activeProvider.id;
             const isSkipped = await authManager.isAuthSkipped(providerId);
             const items: (vscode.QuickPickItem & { execute(): Promise<void> })[] = [];
 
@@ -690,6 +690,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Api> {
         registerCodeForgeProvider: (factory: CodeForgeProviderFactory) => codeForgeRegistry.register(factory),
         resetState: async () => {
             await authManager.resetAllChoices();
+            await authManager.clearTrackedSecrets();
             try {
                 await authManager.secrets.delete('gitlab_token');
                 await authManager.secrets.delete('github_token');

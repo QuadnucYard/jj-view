@@ -3,7 +3,7 @@
     "publisher": "jj-view",
     "displayName": "JJ View",
     "description": "%extension.description%",
-    "version": "4.0.0",
+    "version": "4.1.0",
     "l10n": "./l10n",
     "repository": {
         "type": "git",
@@ -174,6 +174,10 @@
                 "jj-view.gitlab.host": {
                     "type": "string",
                     "description": "%config.gitlab.host.description%"
+                },
+                "jj-view.github.host": {
+                    "type": "string",
+                    "description": "%config.github.host.description%"
                 },
                 "jj-view.alwaysUploadStack": {
                     "type": "boolean",
@@ -1853,6 +1857,18 @@
                     "group": "jj-view",
                     "when": "resourceScheme == 'file'"
                 },
+                {
+                    "command": "jj-view.openFileOnRemote",
+                    "group": "jj-view_remote@1",
+                    "when": "jj.hasRepository && (resourceScheme == 'file' || resourceScheme == 'jj-view' || resourceScheme == 'jj-edit')"
+                },
+                {
+                    "command": "jj-view.copyRemoteFileUrl",
+                    "group": "jj-view_remote@2",
+                    "when": "jj.hasRepository && (resourceScheme == 'file' || resourceScheme == 'jj-view' || resourceScheme == 'jj-edit')"
+                }
+            ],
+            "editor/lineNumber/context": [
                 {
                     "command": "jj-view.openFileOnRemote",
                     "group": "jj-view_remote@1",
