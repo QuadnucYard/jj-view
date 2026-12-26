@@ -9,7 +9,7 @@ import type { JjBookmark, JjLogEntry, JjWorkspace } from '../../../jj-types';
 import { t } from '../../../l10n';
 import { BookmarkPill, TagPill, WorkspacePill } from '../../common/components';
 import { getPillAge } from '../../common/utils/pill-age';
-import { getRefBadges, getTrunkBadge } from '../../common/utils/ref-badges';
+import { getRefBadges, getTrunkBadge, type TrunkPill } from '../../common/utils/ref-badges';
 import type { DragManager } from '../drag-manager.svelte';
 import { type BookmarkCounterparts, getGraphBookmarkBadges } from '../utils/bookmark-badges';
 import { formatCommitTooltip } from '../utils/commit-tooltip';
@@ -17,9 +17,11 @@ import { computeCommitActions } from '../utils/commit-utils';
 import {
     computePillBudget,
     type MeasureText,
+    PILL_SUBJECT_GAP,
     type PillItemSpec,
     type PillPlanEntry,
     planPills,
+    preparePills,
 } from '../utils/pill-layout';
 import CommitRowActions from './CommitRowActions.svelte';
 import DraggableBookmark from './DraggableBookmark.svelte';
@@ -27,6 +29,7 @@ import DraggableTag from './DraggableTag.svelte';
 
 interface Props {
     commit: JjLogEntry;
+    referenceTokens: ReadonlyMap<string, number>;
     bookmarkCounterparts?: ReadonlyMap<string, BookmarkCounterparts>;
     trunkBookmarks?: readonly JjBookmark[];
     now: number;
@@ -49,6 +52,7 @@ interface Props {
 
 let {
     commit,
+    referenceTokens,
     bookmarkCounterparts,
     trunkBookmarks,
     now,
@@ -473,8 +477,11 @@ const pillBudget = $derived(computePillBudget(rowWidth, subjectNaturalWidth));
  * their budget: a row with few references leaves no artificial gap. With no
  * chips at all the subject's whole width is available.
  */
-const actionsAvailable = $derived(Math.max(0, rowWidth - pillsWidth - 8 - 4));
-const pillPlan = $derived(planPills(pillSpecs, pillBudget, measureText));
+const actionsAvailable = $derived(Math.max(0, rowWidth - pillsWidth - PILL_SUBJECT_GAP - 4));
+// Only reference or font changes rebuild the measured forms. Dragging a
+// divider changes the budget without touching the canvas or tokenizing names.
+const preparedPills = $derived(preparePills(pillSpecs, measureText, referenceTokens));
+const pillPlan = $derived(planPills(preparedPills, pillBudget));
 const pillItemsByKey = $derived(new Map(pillItems.map((item) => [item.key, item])));
 const pillPlanByKey = $derived(new Map(pillPlan.visible.map((entry) => [entry.key, entry])));
 const visiblePills = $derived(
@@ -495,7 +502,7 @@ $effect(() => {
 
 {#snippet renderPill(item: PillItem, entry?: PillPlanEntry)}
     {@const chipStyle = entry
-        ? `--pill-max-width: ${Math.ceil(entry.width) + 2}px`
+        ? `--pill-max-width: ${Math.ceil(entry.width)}px`
         : undefined}
     {#if item.type === 'workspace'}
         <WorkspacePill
@@ -514,7 +521,8 @@ $effect(() => {
                 bookmark={item.badge.ref}
                 syncedRemotes={item.badge.syncedRemotes}
                 unsyncedRemotes={item.badge.unsyncedRemotes}
-                style="opacity: 0.7; background-color: transparent; border-style: dashed;"
+                plannedLabel={entry?.label}
+                style="opacity: 0.7; background-color: transparent; border-style: dashed; {chipStyle ?? ''}"
             />
         {:else}
             <DraggableBookmark
@@ -668,7 +676,7 @@ $effect(() => {
         <div class="desc-row" bind:clientWidth={rowWidth}>
             <!-- Reference chips sit between the change ID and the subject. -->
             <!-- Display order follows the graph layout lab: workspace, bookmark, tag. -->
-            <span class="pills-group" bind:clientWidth={pillsWidth}>
+            <span class="pills-group" bind:clientWidth={pillsWidth} style:margin-right={`${PILL_SUBJECT_GAP}px`}>
                 {#each visiblePills as { item, entry } (item.key)}
                     {@render renderPill(item, entry)}
                 {/each}
@@ -1010,7 +1018,6 @@ $effect(() => {
     .pills-group {
         position: relative;
         display: flex;
-        margin-right: 8px;
         flex: 0 0 auto;
         gap: 4px;
         align-items: center;
@@ -1066,7 +1073,7 @@ $effect(() => {
         border: 1px solid var(--vscode-panel-border, var(--vscode-sideBarSectionHeader-border, transparent));
         border-radius: 6px;
         background: var(--vscode-sideBar-background, var(--vscode-editor-background));
-        box-shadow: 0 4px 12px var(--vscode-widget-shadow, rgb(0 0 0 / 0.25));
+        box-shadow: 0 4px 12px var(--vscode-widget-shadow, color-mix(in srgb, var(--vscode-foreground) 25%, transparent));
     }
 
     .drop-badge {

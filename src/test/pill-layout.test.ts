@@ -8,26 +8,26 @@ import {
     ACTIONS_METRICS,
     computePillBudget,
     DEFAULT_PILL_CHROME,
-    ELLIPSIS,
-    graphemeLength,
     type MeasureText,
-    nameLevels,
     PILL_BADGE_SCALE,
+    PILL_CHIP_GAP,
     PILL_COMPRESS_FLOOR,
     PILL_COMPRESS_THRESHOLD,
     PILL_MAX_BADGE,
     PILL_MIN_BADGE,
     PILL_SUBJECT_GAP,
+    type PillBudget,
     type PillItemSpec,
-    pillCandidates,
     pillWidthCap,
     planActions,
     plannedDisplayName,
     planPills,
+    preparePills,
 } from '../core/webview/log/utils/pill-layout';
+import { abbreviations, ELLIPSIS, graphemes, tokenFrequencies } from '../core/webview/log/utils/pill-names';
 
 /** Deterministic stand-in for the browser's text metrics. */
-const measure: MeasureText = (text, fontPx) => graphemeLength(text) * fontPx * 0.55;
+const measure: MeasureText = (text, fontPx) => graphemes(text).length * fontPx * 0.55;
 
 const item = (overrides: Partial<PillItemSpec> & Pick<PillItemSpec, 'key' | 'name'>): PillItemSpec => ({
     kind: 'bookmark',
@@ -120,40 +120,71 @@ describe('actions plan', () => {
     });
 });
 
-describe('name levels', () => {
-    it('keeps the namespace and the identifying tail of a bookmark', () => {
-        expect(nameLevels('feature/incremental-parser-recovery', 'bookmark')).toEqual({
-            full: 'feature/incremental-parser-recovery',
-            abbreviated: `feature/${ELLIPSIS}recovery`,
-            compact: `${ELLIPSIS}recovery`,
-        });
+describe('reference abbreviations', () => {
+    const context = { graph: new Map(), row: new Map() };
+
+    it('reveals a bookmark subject before its namespace and then fills the middle', () => {
+        const forms = abbreviations('feature/improve-responsive-badge-layout', 'bookmark', context);
+        expect(forms).toContain('…layout');
+        expect(forms).toContain('…badge-layout');
+        expect(forms).toContain('feature/…badge-layout');
+        expect(forms).toContain('feature/…responsive-badge-layout');
     });
 
-    it('keeps both ends of a workspace name', () => {
-        expect(nameLevels('development-linux', 'workspace')).toEqual({
-            full: 'development-linux',
-            abbreviated: `development-${ELLIPSIS}linux`,
-            compact: `${ELLIPSIS}linux`,
-        });
+    it('preserves issue IDs and version qualifiers without cutting them', () => {
+        const forms = abbreviations('feature/JJV-142-improve-responsive-badge-layout', 'bookmark', context);
+        expect(forms).toContain('…JJV-142…layout');
+        expect(forms).toContain('…JJV-142…badge-layout');
+        expect(forms).not.toContain('…JJV-142…ve-badge-layout');
+        expect(forms.every((text) => text.includes('JJV-142'))).toBe(true);
+        const tags = abbreviations('v1.23.0-rc.4+build.20261226', 'tag', context);
+        expect(tags[0]).toBe('v1.23.0-rc.4…');
+        expect(tags.every((text) => text.startsWith('v1.23.0-rc.4'))).toBe(true);
     });
 
-    it('keeps the version prefix of a tag', () => {
-        expect(nameLevels('v2.0.0-nightly', 'tag')).toEqual({
-            full: 'v2.0.0-nightly',
-            abbreviated: `v2.0.0-${ELLIPSIS}nightly`,
-            compact: `v2.0.0${ELLIPSIS}`,
-        });
+    it('keeps both ends of workspaces and unstructured Unicode names', () => {
+        expect(abbreviations('development-linux', 'workspace', context)).toContain('devel…linux');
+        expect(abbreviations('abcdefghij👩‍💻x', 'bookmark', context)[0]).toBe('ab…👩‍💻x');
+        expect(abbreviations('main', 'bookmark', context)).toEqual([]);
     });
 
-    it('never rewrites a name that has no separator', () => {
-        expect(nameLevels('main', 'bookmark')).toEqual({ full: 'main', abbreviated: 'main', compact: 'main' });
+    it('distinguishes words, namespace owners, and camel case across references', () => {
+        for (const [first, second, unique] of [
+            ['feature/implement-html-parser', 'feature/implement-json-parser', 'html'],
+            ['alice/feature/parser', 'bob/feature/parser', 'alice'],
+            ['fix/implementHtmlParser', 'fix/implementJsonParser', 'Html'],
+        ]) {
+            const row = tokenFrequencies([first, second]);
+            expect(abbreviations(first, 'bookmark', { ...context, row })[0]).toContain(unique);
+        }
     });
 
-    it('measures grapheme clusters, not code units', () => {
-        expect(graphemeLength('🧩x')).toBe(2);
-        expect(nameLevels('feature/🧩-parser', 'bookmark').compact).toBe(`${ELLIPSIS}parser`);
+    it('uses loaded names as a stable hint when the last token is common', () => {
+        const graph = tokenFrequencies(Array.from({ length: 16 }, (_, i) => `feature/pkg${i}-parser`));
+        expect(abbreviations('feature/html-parser', 'bookmark', { ...context, graph })[0]).toContain('html');
+    });
+
+    it('keeps complete single-character tokens and prioritizes tickets above trailing numbers', () => {
+        const row = tokenFrequencies(['feature/a-parser', 'feature/b-parser']);
+        expect(abbreviations('feature/a-parser', 'bookmark', { ...context, row })).toContain('…a-parser');
+        expect(abbreviations('feature/unrelated-thing-1', 'bookmark', context)).toContain('…thing-1');
+        expect(abbreviations('feature/ABC-123-change-status-1', 'bookmark', context)[0]).toContain('ABC-123');
+    });
+
+    it('can shorten the distinguishing word itself when it is too wide', () => {
+        const long = `feature/${'subsystem'.repeat(15)}-parser`;
+        const row = tokenFrequencies([long, 'feature/other-parser']);
+        expect(abbreviations(long, 'bookmark', { ...context, row })[0]).toBe('…sub…');
     });
 });
+
+function layout(specs: PillItemSpec[], budget: PillBudget) {
+    return planPills(preparePills(specs, measure), budget);
+}
+
+function candidatesFor(spec: PillItemSpec, width: number) {
+    return preparePills([spec], measure)[0].candidates.filter((entry) => entry.width <= width);
+}
 
 describe('pill planning', () => {
     const fiveRefs = [
@@ -165,14 +196,14 @@ describe('pill planning', () => {
     ];
 
     it('shows every chip in full when the row is wide', () => {
-        const plan = planPills(fiveRefs, computePillBudget(2400, 10_000), measure);
+        const plan = layout(fiveRefs, computePillBudget(2400, 10_000));
         expect(plan.hidden).toEqual([]);
         expect(plan.visible.every((entry) => entry.label.text.includes(ELLIPSIS) === false)).toBe(true);
         expect(plan.overflowWidth).toBe(0);
     });
 
     it('degrades names before it hides a kind', () => {
-        const plan = planPills(fiveRefs, computePillBudget(600, 10_000), measure);
+        const plan = layout(fiveRefs, computePillBudget(600, 10_000));
         expect(plan.hidden).toEqual([]);
         expect(plan.visible).toHaveLength(fiveRefs.length);
         expect(plan.visible.some((entry) => entry.level !== 'full')).toBe(true);
@@ -181,38 +212,92 @@ describe('pill planning', () => {
 
     it('never renders a chip wider than the adaptive cap', () => {
         const budget = computePillBudget(400, 10_000);
-        const plan = planPills(fiveRefs, budget, measure);
+        const plan = layout(fiveRefs, budget);
         for (const entry of plan.visible) {
             expect(entry.width).toBeLessThanOrEqual(budget.maxBadgeWidth);
         }
     });
 
-    it('never reduces the last reference to a lone +1', () => {
+    it('precomputes progressive labels once for a sweep of row widths', () => {
+        let measurements = 0;
+        const prepared = preparePills(
+            [item({ key: 'one', name: 'feature/improve-responsive-badge-layout' })],
+            (...args) => {
+                measurements++;
+                return measure(...args);
+            },
+        );
+        const initialMeasurements = measurements;
+        const labels = new Set<string>();
+        let previous = 0;
+        for (let width = 70; width <= 800; width++) {
+            const budget = computePillBudget(width, 1000);
+            const [entry] = planPills(prepared, budget).visible;
+            expect(entry.width).toBeGreaterThanOrEqual(previous);
+            expect(entry.width).toBeLessThanOrEqual(budget.maxBadgeWidth);
+            previous = entry.width;
+            labels.add(entry.label.text);
+        }
+        expect(measurements).toBe(initialMeasurements);
+        expect(labels.size).toBeGreaterThan(20);
+        expect(labels).toContain('feature/improve-responsive-badge-layout');
+    });
+
+    it('counts the overflow button and gaps when choosing how many badges fit', () => {
+        const prepared = preparePills(fiveRefs, measure);
+        for (let width = 70; width < 800; width += 5) {
+            const budget = computePillBudget(width, 1000);
+            const plan = planPills(prepared, budget);
+            const gaps = Math.max(0, plan.visible.length - (plan.hidden.length ? 0 : 1));
+            const used = plan.visible.reduce(
+                (sum, entry) => sum + entry.width,
+                plan.overflowWidth + gaps * PILL_CHIP_GAP,
+            );
+            expect(used).toBeLessThanOrEqual(budget.badgeBudget);
+            expect(plan.hidden.length).not.toBe(1);
+            expect(plan.hidden.length + plan.visible.length).toBe(fiveRefs.length);
+        }
+    });
+
+    it('keeps all three icons at their exact combined width', () => {
         const refs = [
             item({ key: 'a', name: 'alpha' }),
             item({ key: 'b', name: 'beta' }),
             item({ key: 'c', name: 'gamma' }),
         ];
-        const plan = planPills(refs, { subjectWidth: 0, badgeBudget: 50, maxBadgeWidth: 100 }, measure);
+        const plan = layout(refs, { subjectWidth: 0, badgeBudget: 83, maxBadgeWidth: 100 });
         expect(plan.hidden).toEqual([]);
         expect(plan.overflowWidth).toBe(0);
         expect(plan.visible).toHaveLength(3);
         expect(plan.visible.some((entry) => entry.level === 'icon')).toBe(true);
     });
 
+    it('avoids a lone +1 without exceeding the budget for a status icon', () => {
+        const refs = [item({ key: 'a', name: 'alpha', rank: 0 }), item({ key: 'b', name: 'beta', status: true })];
+        const plan = layout(refs, { subjectWidth: 0, badgeBudget: 72, maxBadgeWidth: 72 });
+        expect(plan.hidden).toEqual(['a', 'b']);
+        expect(plan.visible).toEqual([]);
+    });
+
+    it('distinguishes identical bookmark and tag names by their icons', () => {
+        const refs = [item({ key: 'a', name: 'release' }), item({ key: 'b', name: 'release', kind: 'tag' })];
+        const plan = layout(refs, computePillBudget(600, 1000));
+        expect(plan.visible.map(({ label }) => label.text)).toEqual(['release', 'release']);
+    });
+
     it('shows the kind of a single reference that cannot fit the cap', () => {
-        const plan = planPills(
-            [item({ key: 'only', name: 'feature/parser' })],
-            { subjectWidth: 0, badgeBudget: 10, maxBadgeWidth: 10 },
-            measure,
-        );
+        const plan = layout([item({ key: 'only', name: 'feature/parser' })], {
+            subjectWidth: 0,
+            badgeBudget: 10,
+            maxBadgeWidth: 10,
+        });
         expect(plan.hidden).toEqual([]);
         expect(plan.visible).toHaveLength(1);
         expect(plan.visible[0]?.level).toBe('icon');
     });
 
     it('collapses several references when even the overflow entry barely fits', () => {
-        const plan = planPills(fiveRefs, { subjectWidth: 0, badgeBudget: 20, maxBadgeWidth: 20 }, measure);
+        const plan = layout(fiveRefs, { subjectWidth: 0, badgeBudget: 20, maxBadgeWidth: 20 });
         expect(plan.visible).toEqual([]);
         expect(plan.hidden).toHaveLength(fiveRefs.length);
         expect(plan.overflowWidth).toBeLessThanOrEqual(20);
@@ -223,18 +308,18 @@ describe('pill planning', () => {
             item({ key: 'front', name: 'feature/frontend/parser' }),
             item({ key: 'back', name: 'feature/backend/parser' }),
         ];
-        const plan = planPills(collisions, computePillBudget(600, 10_000), measure);
+        const plan = layout(collisions, computePillBudget(600, 10_000));
         const names = plan.visible.map((entry) => plannedDisplayName(entry.label));
         expect(new Set(names).size).toBe(names.length);
     });
 
     it('is deterministic for the same width and data', () => {
         const budget = computePillBudget(530, 10_000);
-        expect(planPills(fiveRefs, budget, measure)).toEqual(planPills(fiveRefs, budget, measure));
+        expect(layout(fiveRefs, budget)).toEqual(layout(fiveRefs, budget));
     });
 
     it('keeps the natural width of a full name', () => {
-        const candidates = pillCandidates(item({ key: 'main', name: 'main' }), 420, measure);
+        const candidates = candidatesFor(item({ key: 'main', name: 'main' }), 420);
         const full = candidates.find((candidate) => candidate.level === 'full');
         const chrome = DEFAULT_PILL_CHROME;
         expect(full?.width).toBeCloseTo(
@@ -245,36 +330,32 @@ describe('pill planning', () => {
 
     it('sizes an icon-only chip by its kind and status alone', () => {
         const chrome = DEFAULT_PILL_CHROME;
-        const [icon] = pillCandidates(item({ key: 'main', name: 'main' }), 420, measure);
+        const [icon] = candidatesFor(item({ key: 'main', name: 'main' }), 420);
         expect(icon.level).toBe('icon');
         expect(icon.text).toBe('');
         expect(icon.width).toBeCloseTo(chrome.padding + chrome.icon, 6);
 
-        const [withStatus] = pillCandidates(item({ key: 'main', name: 'main', status: true }), 420, measure);
+        const [withStatus] = candidatesFor(item({ key: 'main', name: 'main', status: true }), 420);
         expect(withStatus.width).toBeCloseTo(chrome.padding + chrome.icon + chrome.gap + chrome.status, 6);
     });
 
     it('uses the first grapheme for the initial level without an ellipsis', () => {
-        const candidates = pillCandidates(
-            item({ key: 'w', name: 'default', kind: 'workspace', suffix: '@' }),
-            420,
-            measure,
-        );
+        const candidates = candidatesFor(item({ key: 'w', name: 'default', kind: 'workspace', suffix: '@' }), 420);
         const initial = candidates.find((candidate) => candidate.level === 'initial');
         expect(initial?.text).toBe('d');
         expect(initial?.remote).toBe('');
     });
 
     it('drops the remote qualifier once the name is gone', () => {
-        const candidates = pillCandidates(item({ key: 'r', name: 'main', remote: 'origin' }), 420, measure);
+        const candidates = candidatesFor(item({ key: 'r', name: 'main', remote: 'origin' }), 420);
         expect(candidates.find((candidate) => candidate.level === 'icon')?.remote).toBe('');
         expect(candidates.find((candidate) => candidate.level === 'initial')?.remote).toBe('');
-        expect(candidates.find((candidate) => candidate.level === 'abbreviated')?.remote).toBe('@origin');
+        expect(candidates.find((candidate) => candidate.level === 'full')?.remote).toBe('@origin');
     });
 
     it('shortens a long remote before it gives up the name', () => {
         const spec = item({ key: 'remote', name: 'main', remote: 'upstream-fork-of-the-parser' });
-        const candidates = pillCandidates(spec, 130, measure);
+        const candidates = candidatesFor(spec, 130);
         const named = candidates.find((candidate) => candidate.remote !== '');
         expect(named?.remote).not.toBe('@upstream-fork-of-the-parser');
         expect(named?.remote.startsWith('@')).toBe(true);

@@ -27,6 +27,7 @@ import {
 } from '../layout-utils';
 import { indexBookmarkCounterparts } from '../utils/bookmark-badges';
 import { computeDescendantCounts } from '../utils/graph-descendants';
+import { tokenFrequencies } from '../utils/pill-names';
 import { hasImmutableSelection } from '../utils/selection-utils';
 import CommitNode from './CommitNode.svelte';
 import GraphRail from './GraphRail.svelte';
@@ -93,6 +94,15 @@ const bookmarkCounterparts = $derived(
     repositoryBookmarks === undefined ? undefined : indexBookmarkCounterparts(repositoryBookmarks),
 );
 const displayRows = $derived(layout.rows || commits);
+const referenceTokens = $derived(
+    tokenFrequencies(
+        commits.flatMap((commit) => [
+            ...commit.bookmarks.map((ref) => ref.name),
+            ...(commit.tags ?? []).map((ref) => ref.name),
+            ...(commit.working_copies ?? []),
+        ]),
+    ),
+);
 const descendantCounts = $derived(computeDescendantCounts(commits));
 const lanePitch = $derived(computeLanePitch(layout.width, viewWidth, LEFT_MARGIN, GAP));
 
@@ -186,6 +196,7 @@ const graphAreaWidth = $derived(computeGraphAreaWidth(layout.width, lanePitch, L
                     <CommitNode
                         commit={row}
                         {bookmarkCounterparts}
+                        {referenceTokens}
                         trunkBookmarks={trunkBookmark?.commitId === row.commit_id ? trunkBookmark.bookmarks : undefined}
                         {now}
                         {workspacesByName}
