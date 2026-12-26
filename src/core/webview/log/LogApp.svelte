@@ -136,6 +136,10 @@ const dragManager = new DragManager((item, target, modifier) => {
             return;
         }
 
+        // The old comparison is invalid until JJ refreshes the moved bookmark.
+        repositoryBookmarks = repositoryBookmarks?.map((ref) =>
+            ref.name === bookmarkName && ref.tracking ? { ...ref, tracking: undefined } : ref,
+        );
         commits = commits.map((commit) => {
             let newBookmarks = commit.bookmarks || [];
             if (newBookmarks.some((b) => b.name === bookmarkName && !b.remote)) {
@@ -485,7 +489,7 @@ function handleGraphAction(action: string, payload: ActionPayload) {
                         <BookmarkPill
                             bookmark={{ name: dragManager.activeDragItem.name }}
                             syncedRemotes={dragManager.activeDragItem.syncedRemotes}
-                            unsyncedRemotes={dragManager.activeDragItem.unsyncedRemotes}
+                            status={dragManager.activeDragItem.status}
                             trunk={dragManager.activeDragItem.trunk}
                         />
                     </div>

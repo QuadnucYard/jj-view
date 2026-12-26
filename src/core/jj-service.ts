@@ -46,6 +46,7 @@ import {
 } from './jj-schemas';
 import {
     BOOKMARK_SCHEMA,
+    BOOKMARK_STATUS_SCHEMA,
     buildDiffFileSchema,
     buildLogTemplate,
     CHANGE_ID_EXPR,
@@ -931,9 +932,11 @@ export class JjService {
         }
     }
 
-    async getBookmarks(options: { revision?: string; allRemotes?: boolean } = {}): Promise<JjBookmark[]> {
+    async getBookmarks(
+        options: { revision?: string; allRemotes?: boolean; names?: readonly string[] } = {},
+    ): Promise<JjBookmark[]> {
         const template = options.allRemotes
-            ? `if(present, ${buildLogTemplate(BOOKMARK_SCHEMA)}, "")`
+            ? `if(present, ${buildLogTemplate(BOOKMARK_STATUS_SCHEMA)}, "")`
             : buildLogTemplate(BOOKMARK_SCHEMA);
         const args = ['list', '-T', template];
         if (options.allRemotes) {
@@ -941,6 +944,9 @@ export class JjService {
         }
         if (options.revision) {
             args.push('-r', options.revision);
+        }
+        if (options.names?.length) {
+            args.push('--', ...options.names.map((name) => `exact:${name}`));
         }
         const output = await this.run('bookmark', args, {
             useCachedSnapshot: true,

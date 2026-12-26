@@ -181,6 +181,25 @@ export const BOOKMARK_SCHEMA: Record<string, JjTemplateField> = {
     remote: { type: 'json', expr: 'remote' },
 };
 
+// Only remote refs have tracking counts. JJ describes the remote relative to
+// the local bookmark, so a remote that's behind means the local is ahead.
+export const BOOKMARK_STATUS_SCHEMA: Record<string, JjTemplateField> = {
+    ...BOOKMARK_SCHEMA,
+    tracked: { type: 'optionalField', where: 'remote', valueExpr: 'tracked' },
+    conflict: { type: 'optionalField', where: 'conflict', valueExpr: 'true' },
+    tracking: {
+        type: 'optionalField',
+        where: 'tracking_present && !synced && !conflict && remote != "git"',
+        valueExpr: buildTemplateExpr({
+            type: 'object',
+            fields: {
+                ahead: { type: 'json', expr: 'tracking_behind_count' },
+                behind: { type: 'json', expr: 'tracking_ahead_count' },
+            },
+        }),
+    },
+};
+
 export const TAG_SCHEMA: Record<string, JjTemplateField> = {
     name: { type: 'json', expr: 'name' },
     remote: { type: 'nullable', expr: 'remote', valueExpr: 'remote' },

@@ -27,7 +27,7 @@ import {
 } from '../host/webview-rpc-dispatcher';
 import type { JjRepository } from '../jj-repository';
 import { StaleWorkspaceError } from '../jj-service';
-import type { JjLogEntry, JjStatusEntry } from '../jj-types';
+import type { JjBookmark, JjLogEntry, JjStatusEntry } from '../jj-types';
 import { t } from '../l10n';
 
 const CHANGED_FILES_VIEW_KEY = 'commitDetails.changedFilesViewMode';
@@ -54,6 +54,7 @@ export class CommitDetailsController implements Disposable {
     private readonly _receiver: WebviewRpcReceiver<CommitDetailsToHostMessage, CommitDetailsHostToWebviewMessage>;
 
     private _logEntry?: JjLogEntry;
+    private _repositoryBookmarks?: JjBookmark[];
     private _changes?: readonly JjStatusEntry[];
     private _changedFilesViewMode: ChangedFilesViewMode = 'list';
     private _changedFilesViewWriteVersion = 0;
@@ -160,6 +161,7 @@ export class CommitDetailsController implements Disposable {
         try {
             const originalLoadId = this._loadId;
             const log = await this.repo.jj.getLogEntry(this.changeId);
+            const counterparts = await this._getBookmarkCounterparts(log);
             if (this._disposed) {
                 return undefined;
             }
@@ -169,7 +171,7 @@ export class CommitDetailsController implements Disposable {
             if (!log) {
                 return undefined;
             }
-            this._setLogEntry(log);
+            this._setLogEntry(log, counterparts);
             return this.getState();
         } catch (err) {
             this._logger?.debug?.(
@@ -219,6 +221,7 @@ export class CommitDetailsController implements Disposable {
             author: this._logEntry.author,
             committer: this._logEntry.committer,
             bookmarks,
+            repositoryBookmarks: this._repositoryBookmarks,
             tags: this._logEntry.tags || [],
             isEmpty: this._logEntry.is_empty,
             isConflict: this._logEntry.conflict,
@@ -377,6 +380,7 @@ export class CommitDetailsController implements Disposable {
             return;
         }
 
+        const counterparts = await this._getBookmarkCounterparts(log);
         if (this._disposed) {
             return;
         }
@@ -390,7 +394,7 @@ export class CommitDetailsController implements Disposable {
         }
 
         repo.codeForge?.populateCodeForgeInfo([log]);
-        this._setLogEntry(log);
+        this._setLogEntry(log, counterparts);
         const uploadedChange = log.codeForgeChange;
         if (uploadedChange?.status === 'NEW' && uploadedChange.currentRevision && uploadedChange.contentSynced) {
             this._descriptionModifiedFromRemote = false;
@@ -463,7 +467,22 @@ export class CommitDetailsController implements Disposable {
         }
     }
 
-    private _setLogEntry(log: JjLogEntry): void {
+    private async _getBookmarkCounterparts(log: JjLogEntry | undefined): Promise<JjBookmark[] | undefined> {
+        if (this._disposed || !this.repo || !log?.bookmarks.length) {
+            return undefined;
+        }
+        // Filtering by revision would miss local targets on a remote-only row.
+        const names = [...new Set(log.bookmarks.map((bookmark) => bookmark.name))];
+        try {
+            return await this.repo.jj.getBookmarks({ allRemotes: true, names });
+        } catch (err) {
+            this._logger?.debug?.(`[CommitDetailsController] Failed to compare bookmarks: ${String(err)}`);
+            return undefined;
+        }
+    }
+
+    private _setLogEntry(log: JjLogEntry, counterparts: JjBookmark[] | undefined): void {
+        this._repositoryBookmarks = counterparts;
         if (this._logEntry?.commit_id !== log.commit_id || this._changes === undefined) {
             this._changes = log.changes;
             if (this._changes && this._collapsedChangedFileFolders.size > 0) {

@@ -268,13 +268,13 @@ allRevisionsTest(
                 await page.mouse.up();
                 await expect(releaseAtDestination.locator('[title]')).toHaveAttribute(
                     'title',
-                    /^Local bookmark: release\nUnsynced remote bookmarks: release@origin\nLocal and remote bookmarks unsynced\nTarget commit updated /,
+                    /^Local bookmark: release\nrelease@origin — local is 1 commit ahead\nTarget commit updated /,
                 );
                 await expect.poll(() => testRepo.getChangeId(releaseBookmark)).toBe(destinationId);
                 const remoteBookmark = sharedBookmark.filter({ hasText: 'release@origin' });
                 await expect(remoteBookmark.locator('[title]')).toHaveAttribute(
                     'title',
-                    /^Remote bookmark: release@origin\nLocal bookmark: release\nLocal and remote bookmarks unsynced\nTarget commit updated /,
+                    /^Remote bookmark: release@origin\nLocal bookmark: release\nrelease@origin — local is 1 commit ahead\nTarget commit updated /,
                 );
                 await expect(shared.locator('.draggable-bookmark')).toHaveCount(0);
                 const remoteBounds = await remoteBookmark.boundingBox();
@@ -303,6 +303,7 @@ allRevisionsTest(
                 await releaseAtDestination.hover();
                 await page.mouse.down();
                 await shared.locator('.commit-desc').hover();
+                await expect(page.locator('.drag-preview-overlay .pill-status')).toHaveText('↑1');
                 await expect(sharedBookmark).toHaveCount(1);
                 await expect(sharedBookmark.getByRole('img', { name: /synced/ })).toBeVisible();
                 await expect(sharedBookmark.locator('[title]')).toHaveCSS('border-top-style', 'dashed');

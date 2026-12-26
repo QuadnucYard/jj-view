@@ -122,6 +122,7 @@ export const CommitDetailsPayloadSchema = z.object({
         })
         .optional(),
     bookmarks: z.array(JjBookmarkSchema).optional(),
+    repositoryBookmarks: z.array(JjBookmarkSchema).optional(),
     tags: z.array(JjTagSchema).optional(),
     titleWidthRuler: z.number().optional(),
     bodyWidthRuler: z.number().optional(),

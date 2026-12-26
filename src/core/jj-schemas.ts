@@ -6,12 +6,19 @@ import { z } from 'zod';
 import type { HostPlatform } from './host/host-system';
 import { normalizeRepoSeparators } from './path-utils';
 
+// JJ serializes a SizeHint as [lower, upper]. The upper bound may be unknown.
+const commitCount = z.tuple([z.number().int().nonnegative(), z.number().int().nonnegative().nullable()]);
+
 export const JjBookmarkSchema = z.object({
     /** The name of the Jujutsu bookmark. */
     name: z.string(),
     /** The optional name of the remote tracking branch or null. */
     remote: z.string().nullable().optional(),
     conflict: z.boolean().optional(),
+    /** Reported by bookmark list even when a tracked remote is in sync. */
+    tracked: z.boolean().optional(),
+    /** On tracked remote bookmarks, from the local bookmark's perspective. */
+    tracking: z.object({ ahead: commitCount, behind: commitCount }).optional(),
 });
 export type JjBookmark = z.infer<typeof JjBookmarkSchema>;
 

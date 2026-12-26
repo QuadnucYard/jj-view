@@ -136,6 +136,8 @@ export interface PillLabel {
     text: string;
     /** Remote qualifier, `@remote` form; empty when it could not be shown. */
     remote: string;
+    /** Extra space was available for the numeric status after fitting the names. */
+    showCounts?: boolean;
 }
 
 export interface PillItemSpec {
@@ -149,6 +151,8 @@ export interface PillItemSpec {
     order: number;
     /** Whether a status glyph or marker sits behind the name. */
     status?: boolean;
+    /** Textual statuses have variable widths, unlike fixed-size icons. */
+    statusText?: { compact: string; counted?: string };
     /** Appended after the shortened name without shortening itself. */
     suffix?: string;
 }
@@ -176,6 +180,7 @@ export interface PillPlan {
 interface PreparedPill {
     spec: PillItemSpec;
     candidates: Candidate[];
+    countWidth: number;
 }
 
 /**
@@ -200,7 +205,11 @@ export function preparePills(
     const row = tokenFrequencies(specs.flatMap(({ name, remote }) => (remote ? [name, remote] : [name])));
     const context = { row, graph };
     return specs.map((spec) => {
-        const base = chrome.padding + chrome.icon + (spec.status ? chrome.gap + chrome.status : 0);
+        // BasePill's status has a 1px divider and 4px of inset before the text.
+        const statusWidth = (text: string) => 5 + Math.ceil(measure(text, 12, 600));
+        const marker = spec.statusText ? statusWidth(spec.statusText.compact) : spec.status ? chrome.status : 0;
+        const countWidth = spec.statusText?.counted ? statusWidth(spec.statusText.counted) - marker : 0;
+        const base = chrome.padding + chrome.icon + (marker ? chrome.gap + marker : 0);
         const candidates: Candidate[] = [{ level: 'icon', text: '', remote: '', width: base, identity: '' }];
         const widthOf = (text: string) => base + chrome.gap + measure(text, chrome.nameFont, chrome.nameWeight);
         const initial = graphemes(spec.name)[0] ?? '';
@@ -247,12 +256,23 @@ export function preparePills(
                 }
             }
         }
-        return { spec, candidates };
+        return { spec, candidates, countWidth };
     });
 }
 
 function compareImportance(a: PreparedPill, b: PreparedPill): number {
     return a.spec.rank - b.spec.rank || a.spec.order - b.spec.order || a.spec.name.localeCompare(b.spec.name);
+}
+
+function planEntry(item: PreparedPill, label: Candidate, limit: number): PillPlanEntry {
+    const { countWidth } = item;
+    const showCounts = countWidth > 0 && label.level === 'full' && label.width + countWidth <= limit;
+    return {
+        key: item.spec.key,
+        level: label.level,
+        label: showCounts ? { ...label, showCounts } : label,
+        width: label.width + (showCounts ? countWidth : 0),
+    };
 }
 
 /**
@@ -268,11 +288,11 @@ export function planPills(prepared: readonly PreparedPill[], budget: PillBudget)
     if (prepared.length === 1) {
         // The common case needs only a lookup. Even in a tiny pane preserve
         // the lone reference's icon and interaction target instead of +1.
-        const { spec, candidates } = prepared[0];
+        const { candidates } = prepared[0];
         const limit = Math.min(badgeBudget, maxBadgeWidth);
         const label = candidates.findLast((entry) => entry.width <= limit) ?? candidates[0];
         return {
-            visible: [{ key: spec.key, level: label.level, label, width: label.width }],
+            visible: [planEntry(prepared[0], label, limit)],
             hidden: [],
             overflowWidth: 0,
         };
@@ -334,7 +354,10 @@ export function planPills(prepared: readonly PreparedPill[], budget: PillBudget)
             continue;
         }
         const label = item.candidates[index];
-        entries.push({ key: item.spec.key, level: label.level, label, width: label.width });
+        // Spend only spare pixels on counts, never a sibling's name or the subject.
+        const entry = planEntry(item, label, Math.min(maxBadgeWidth, label.width + remaining));
+        remaining -= entry.width - label.width;
+        entries.push(entry);
     }
     return { visible: entries, hidden, overflowWidth: hidden.length ? Math.min(PILL_OVERFLOW_WIDTH, badgeBudget) : 0 };
 }

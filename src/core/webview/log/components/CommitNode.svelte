@@ -8,10 +8,10 @@ import type { ActionPayload, CommitAction } from '../../../host/ipc/log-view-sch
 import type { JjBookmark, JjLogEntry, JjWorkspace } from '../../../jj-types';
 import { t } from '../../../l10n';
 import { BookmarkPill, TagPill, WorkspacePill } from '../../common/components';
+import { type BookmarkCounterparts, getBookmarkBadges } from '../../common/utils/bookmark-badges';
 import { getPillAge } from '../../common/utils/pill-age';
 import { getRefBadges, getTrunkBadge, type TrunkPill } from '../../common/utils/ref-badges';
 import type { DragManager } from '../drag-manager.svelte';
-import { type BookmarkCounterparts, getGraphBookmarkBadges } from '../utils/bookmark-badges';
 import { formatCommitTooltip } from '../utils/commit-tooltip';
 import { computeCommitActions } from '../utils/commit-utils';
 import {
@@ -241,10 +241,14 @@ const bookmarkDropName = $derived(
         ? activeBookmark.name
         : undefined,
 );
-const commitBookmarkBadges = $derived(getGraphBookmarkBadges(commit.bookmarks, bookmarkCounterparts));
+const commitBookmarkBadges = $derived(getBookmarkBadges(commit.bookmarks, bookmarkCounterparts));
 const bookmarkBadges = $derived(
     bookmarkDropName
-        ? getGraphBookmarkBadges([...(commit.bookmarks ?? []), { name: bookmarkDropName }], bookmarkCounterparts)
+        ? getBookmarkBadges(
+              [...(commit.bookmarks ?? []), { name: bookmarkDropName }],
+              bookmarkCounterparts,
+              bookmarkDropName,
+          )
         : commitBookmarkBadges,
 );
 const trunkBadge = $derived(trunkBookmarks ? getTrunkBadge(commitBookmarkBadges, trunkBookmarks) : undefined);
@@ -319,7 +323,7 @@ const pillItems = $derived.by<PillItem[]>(() => {
     for (const badge of bookmarkBadges) {
         const isTrunk = trunkBadge?.ref === badge.ref;
         const remoteOnly = Boolean(badge.ref.remote);
-        const anomaly = Boolean(badge.ref.conflict || badge.unsyncedRemotes?.length);
+        const anomaly = Boolean(badge.ref.conflict || badge.status?.marker);
         items.push({
             type: 'bookmark',
             key: `bookmark:${badge.ref.name}:${badge.ref.remote ?? ''}`,
@@ -362,7 +366,7 @@ const measureText: MeasureText = (text, fontPx, weight) => {
     if (!measureContext) {
         return text.length * fontPx * 0.55;
     }
-    const font = fontPx >= 11 ? labelFont : remoteFont;
+    const font = fontPx === 10 ? remoteFont : labelFont?.replace(/^\d+ [\d.]+px/, `${weight} ${fontPx}px`);
     measureContext.font = font ?? `${weight} ${fontPx}px -apple-system, "Segoe UI", sans-serif`;
     return measureContext.measureText(text).width;
 };
@@ -401,7 +405,7 @@ function pillRemote(item: PillItem): string | undefined {
     }
     // Only a shared trunk bookmark shows its remote next to the name; plain
     // local bookmarks keep it in the tooltip, exactly as the pill does.
-    if (!item.trunk) {
+    if (item.type !== 'bookmark' || !item.trunk || item.badge.status?.marker) {
         return undefined;
     }
     const synced = item.badge.syncedRemotes;
@@ -411,22 +415,19 @@ function pillRemote(item: PillItem): string | undefined {
     return item.trunk.remote ?? (synced.length === 1 ? synced[0] : `{${[...synced].sort().join(',')}}`);
 }
 
-function hasPillStatus(item: PillItem): boolean {
-    if (item.type === 'workspace') {
-        return Boolean(item.stale || item.missing);
-    }
-    return Boolean(item.badge.ref.conflict || ('unsyncedRemotes' in item.badge && item.badge.unsyncedRemotes?.length));
-}
-
 const pillSpecs = $derived.by<PillItemSpec[]>(() =>
     pillItems.map((item) => ({
         key: item.key,
-        kind: item.type === 'workspace' ? 'workspace' : item.trunk ? 'trunk' : item.type,
+        kind: item.type === 'bookmark' && item.trunk ? 'trunk' : item.type,
         name: item.type === 'workspace' ? item.name : item.badge.ref.name,
         remote: pillRemote(item),
         rank: item.rank,
         order: item.order,
-        status: hasPillStatus(item),
+        status:
+            item.type === 'workspace'
+                ? Boolean(item.stale || item.missing)
+                : item.type === 'bookmark' && item.badge.ref.conflict,
+        statusText: item.type === 'bookmark' && !item.badge.ref.conflict ? item.badge.status?.marker : undefined,
         suffix: item.type === 'workspace' ? '@' : undefined,
     })),
 );
@@ -520,7 +521,7 @@ $effect(() => {
             <BookmarkPill
                 bookmark={item.badge.ref}
                 syncedRemotes={item.badge.syncedRemotes}
-                unsyncedRemotes={item.badge.unsyncedRemotes}
+                status={item.badge.status}
                 plannedLabel={entry?.label}
                 style="opacity: 0.7; background-color: transparent; border-style: dashed; {chipStyle ?? ''}"
             />
@@ -528,7 +529,7 @@ $effect(() => {
             <DraggableBookmark
                 bookmark={item.badge.ref}
                 syncedRemotes={item.badge.syncedRemotes}
-                unsyncedRemotes={item.badge.unsyncedRemotes}
+                status={item.badge.status}
                 trunk={item.trunk}
                 age={pillAge}
                 plannedLabel={entry?.label}
@@ -554,14 +555,14 @@ $effect(() => {
             <BookmarkPill
                 bookmark={badge.ref}
                 syncedRemotes={badge.syncedRemotes}
-                unsyncedRemotes={badge.unsyncedRemotes}
+                status={badge.status}
                 style="opacity: 0.7; background-color: transparent; border-style: dashed;"
             />
         {:else}
             <DraggableBookmark
                 bookmark={badge.ref}
                 syncedRemotes={badge.syncedRemotes}
-                unsyncedRemotes={badge.unsyncedRemotes}
+                status={badge.status}
                 trunk={trunkBadge?.ref === badge.ref ? trunkBadge.trunk : undefined}
                 age={pillAge}
                 {dragManager}

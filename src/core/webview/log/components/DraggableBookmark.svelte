@@ -5,6 +5,7 @@
 <script lang="ts">
 import type { JjBookmark } from '../../../jj-types';
 import { BookmarkPill } from '../../common/components';
+import type { BookmarkStatus } from '../../common/utils/bookmark-badges';
 import type { PillAge } from '../../common/utils/pill-age';
 import type { TrunkPill } from '../../common/utils/ref-badges';
 import type { DragManager } from '../drag-manager.svelte';
@@ -13,14 +14,14 @@ interface Props {
     bookmark: JjBookmark;
     dragManager: DragManager;
     syncedRemotes: readonly string[];
-    unsyncedRemotes?: readonly string[];
+    status?: BookmarkStatus;
     age?: PillAge;
     trunk?: TrunkPill;
-    plannedLabel?: { text: string; remote?: string };
+    plannedLabel?: { text: string; remote?: string; showCounts?: boolean };
     style?: string;
 }
 
-let { bookmark, dragManager, syncedRemotes, unsyncedRemotes, age, trunk, plannedLabel, style }: Props = $props();
+let { bookmark, dragManager, syncedRemotes, status, age, trunk, plannedLabel, style }: Props = $props();
 
 const isDragging = $derived(
     !bookmark.remote &&
@@ -34,9 +35,9 @@ const isDragging = $derived(
     class:draggable-bookmark={!bookmark.remote}
     class:is-dragging={isDragging}
     use:dragManager.draggable={() =>
-        bookmark.remote ? null : { type: 'bookmark', name: bookmark.name, syncedRemotes, unsyncedRemotes, trunk }}
+        bookmark.remote ? null : { type: 'bookmark', name: bookmark.name, syncedRemotes, status, trunk }}
 >
-    <BookmarkPill {bookmark} {syncedRemotes} {unsyncedRemotes} {age} {trunk} {plannedLabel} {style} />
+    <BookmarkPill {bookmark} {syncedRemotes} {status} {age} {trunk} {plannedLabel} {style} />
 </span>
 
 <style>

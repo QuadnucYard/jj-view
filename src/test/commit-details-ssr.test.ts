@@ -45,6 +45,7 @@ describe('CommitDetailsApp SSR Rendering', () => {
                 timestamp: '2026-09-14T19:00:00Z',
             },
             bookmarks: [{ name: 'main' }, { name: 'main', remote: 'origin' }],
+            repositoryBookmarks: [{ name: 'main' }, { name: 'main', remote: 'origin', tracked: true }],
             tags: [{ name: 'v1.0.0' }, { name: 'v1.0.0', remote: 'origin' }],
             minChangeIdLength: 4,
         };

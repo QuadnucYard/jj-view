@@ -142,6 +142,7 @@ categories:
 ### 3. Component Lifecycle, Shadow DOM & Virtualized Rendering
 
 -   **Keep one-time actions out of cached snapshots.** Deliver transitions with the change event so a settings or workspace refresh cannot replay an action against newly opened editors.
+-   **Match labels to the scope of a status.** When a value combines several sources, avoid labeling it with one source’s name. Keep the individual comparisons available on hover.
 -   **Distinguish Missing Data From Absence**: When filtered rows omit possible counterparts, use complete repository data to assert exclusivity or synchronization. If that lookup fails, keep the relationship unspecified unless the visible data proves it.
 -   **Route Graph Actions Through the Active Checkout**: Resolve the checkout and selected revisions from the graph. Share selection with SCM only when both views use the same checkout, and avoid creating an SCM model when executing graph actions.
 -   **Shadow DOM Root Resolution**: Web Components like `@pierre/diffs`'s
@@ -230,7 +231,7 @@ categories:
     assert disjoint bounding boxes for each placement and after viewport clamping.
 -   **Deterministic Timestamp Tests**: Pin the browser locale, time zone, and
     clock. Assert localized text and compare machine-readable timestamps by instant.
--   **Fit Optional Inline Content Without Changing Layout**: Measure it outside normal flow so hiding or revealing it cannot rewrap primary content. Verify both resize directions.
+-   **Fit Optional Inline Content Without Changing Layout**: Measure it independently so hiding or revealing it cannot rewrap primary content. Verify both resize directions and other uses of the same component, including previews and overflow.
 -   **Keep Essential Metadata Available at Narrow Widths**: Let values wrap within their container when possible so users can read and select them on touch screens and with a keyboard.
 -   **Domain-Neutral Test Fixtures**: Use self-contained, generic code fixtures
     in tests (never project-external codenames or unrelated proprietary

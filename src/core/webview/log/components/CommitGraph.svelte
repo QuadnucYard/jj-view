@@ -8,6 +8,7 @@ import type { ActionPayload, CommitAction } from '../../../host/ipc/log-view-sch
 import type { JjBookmark, JjLogEntry, JjWorkspace } from '../../../jj-types';
 import { t } from '../../../l10n';
 import type { TrunkBookmark } from '../../../trunk-bookmark';
+import { indexBookmarkCounterparts } from '../../common/utils/bookmark-badges';
 import type { DragManager } from '../drag-manager.svelte';
 import { computeGraphLayout } from '../graph-compute';
 import { isElisionRow } from '../graph-model';
@@ -25,7 +26,6 @@ import {
     computeLanePitch,
     computeMaxShortestIdLength,
 } from '../layout-utils';
-import { indexBookmarkCounterparts } from '../utils/bookmark-badges';
 import { computeDescendantCounts } from '../utils/graph-descendants';
 import { tokenFrequencies } from '../utils/pill-names';
 import { hasImmutableSelection } from '../utils/selection-utils';

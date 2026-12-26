@@ -2,6 +2,7 @@
  * Copyright 2026 Google LLC
  * SPDX-License-Identifier: Apache-2.0
  */
+import type { BookmarkStatus } from '../common/utils/bookmark-badges';
 import type { TrunkPill } from '../common/utils/ref-badges';
 import type { CommitDragData } from './components/CommitDragPreview';
 import { type DragActionModifier, type PressedKeysState, resolveActiveModifier } from './utils/drag-modifiers';
@@ -12,7 +13,7 @@ export type DragItem =
           type: 'bookmark';
           name: string;
           syncedRemotes: readonly string[];
-          unsyncedRemotes?: readonly string[];
+          status?: BookmarkStatus;
           trunk?: TrunkPill;
       }
     | (CommitDragData & { type: 'commit' });
@@ -177,7 +178,9 @@ export class DragManager {
             if (target?.closest('button, a, input, textarea, select, [contenteditable="true"]')) {
                 return;
             }
-            const nearestDraggable = target?.closest('[data-draggable="true"]');
+            // Read-only remote badges also own their pointer area. A drag
+            // starting on one must not fall through to the enclosing commit.
+            const nearestDraggable = target?.closest('[data-draggable]');
             if (nearestDraggable && nearestDraggable !== node) {
                 return;
             }
@@ -199,11 +202,7 @@ export class DragManager {
         };
 
         const syncDraggableAttr = () => {
-            if (getItem()) {
-                node.setAttribute('data-draggable', 'true');
-            } else {
-                node.removeAttribute('data-draggable');
-            }
+            node.setAttribute('data-draggable', String(Boolean(getItem())));
         };
         syncDraggableAttr();
         node.addEventListener('pointerdown', handlePointerDown);

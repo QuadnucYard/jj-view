@@ -34,18 +34,21 @@ export function getTrunkBadge<T extends NamedRef>(
     return matches.length === 1 ? matches[0] : undefined;
 }
 
-export function getRefBadges<T extends NamedRef>(refs: readonly T[] = []): RefBadge<T>[] {
+export function getRefBadges<T extends NamedRef>(
+    refs: readonly T[] = [],
+    canGroupRemote: (name: string, remote: string) => boolean = () => true,
+): RefBadge<T>[] {
     const localNames = new Set(refs.filter((ref) => !ref.remote).map((ref) => ref.name));
     const remotesByName = new Map<string, Set<string>>();
     for (const ref of refs) {
-        if (ref.remote) {
+        if (ref.remote && canGroupRemote(ref.name, ref.remote)) {
             const remotes = remotesByName.get(ref.name) ?? new Set<string>();
             remotes.add(ref.remote);
             remotesByName.set(ref.name, remotes);
         }
     }
     return refs
-        .filter((ref) => !ref.remote || !localNames.has(ref.name))
+        .filter((ref) => !ref.remote || !localNames.has(ref.name) || !remotesByName.get(ref.name)?.has(ref.remote))
         .map((ref) => ({
             ref,
             syncedRemotes: ref.remote ? [] : [...(remotesByName.get(ref.name) ?? [])],

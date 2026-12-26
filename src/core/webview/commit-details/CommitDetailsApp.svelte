@@ -117,6 +117,7 @@ $effect(() => {
         committer={detailsCommit.committer}
         {timestampLocale}
         bookmarks={detailsCommit.bookmarks}
+        repositoryBookmarks={detailsCommit.repositoryBookmarks}
         tags={detailsCommit.tags}
         titleWidthRuler={detailsCommit.titleWidthRuler}
         bodyWidthRuler={detailsCommit.bodyWidthRuler}

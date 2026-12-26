@@ -16,6 +16,7 @@ import type { CodeForgeChangeInfo } from '../../jj-schemas';
 import type { JjBookmark, JjStatusEntry, JjTag } from '../../jj-types';
 import { t } from '../../l10n';
 import { BasePill, BookmarkPill, PersonInfo, TagPill } from '../common/components';
+import { getBookmarkBadges, indexBookmarkCounterparts } from '../common/utils/bookmark-badges';
 import { getRefBadges } from '../common/utils/ref-badges';
 import { useRpcReceiver } from '../transport/bridge.svelte';
 import {
@@ -49,6 +50,7 @@ interface Props {
     committer?: { name: string; email: string; timestamp: string };
     timestampLocale?: string;
     bookmarks?: JjBookmark[];
+    repositoryBookmarks?: JjBookmark[];
     tags?: JjTag[];
     titleWidthRuler?: number;
     bodyWidthRuler?: number;
@@ -91,6 +93,7 @@ let {
     committer,
     timestampLocale,
     bookmarks = [],
+    repositoryBookmarks,
     tags = [],
     titleWidthRuler = 50,
     bodyWidthRuler = 72,
@@ -113,6 +116,9 @@ let {
 }: Props = $props();
 
 const [idPart, offsetPart] = $derived(changeId.split('/'));
+const bookmarkBadges = $derived(
+    getBookmarkBadges(bookmarks, repositoryBookmarks && indexBookmarkCounterparts(repositoryBookmarks)),
+);
 const shortId = $derived(changeIdShortest);
 const hasShortId = $derived(Boolean(shortId && idPart.startsWith(shortId)));
 const displayOffset = $derived(
@@ -897,8 +903,8 @@ function getFileStatusLabel(status: JjStatusEntry['status']): string {
                     <span class="pill-label">{t('Conflicted')}</span>
                 </BasePill>
             {/if}
-            {#each getRefBadges(bookmarks) as badge (JSON.stringify([badge.ref.name, badge.ref.remote ?? null]))}
-                <BookmarkPill bookmark={badge.ref} syncedRemotes={badge.syncedRemotes} />
+            {#each bookmarkBadges as badge (JSON.stringify([badge.ref.name, badge.ref.remote ?? null]))}
+                <BookmarkPill bookmark={badge.ref} syncedRemotes={badge.syncedRemotes} status={badge.status} />
             {/each}
             {#each getRefBadges(tags) as badge (JSON.stringify([badge.ref.name, badge.ref.remote ?? null]))}
                 <TagPill tag={badge.ref} syncedRemotes={badge.syncedRemotes} />

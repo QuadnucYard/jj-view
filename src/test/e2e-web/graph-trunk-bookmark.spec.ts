@@ -4,6 +4,7 @@
  */
 import { writeFileSync } from 'node:fs';
 import * as path from 'node:path';
+import { JjService, NO_OP_LOGGER } from '../../core/jj-service';
 import { ScopedTestRepo } from '../test-repo';
 import {
     ARTIFACT_DIR,
@@ -43,7 +44,13 @@ trunkTest('marks the graph trunk bookmark and includes its remote', async ({ pag
         testRepo.addRemote(name, remote.path);
         testRepo.fetchBookmarks(name);
     }
-    testRepo.bookmark('main', sharedId);
+    const setup = new JjService(testRepo.path, NO_OP_LOGGER);
+    try {
+        await setup.trackRef('bookmark', 'main', 'origin');
+        await setup.trackRef('bookmark', 'main', 'mirror');
+    } finally {
+        await setup.dispose();
+    }
     testRepo.bookmark('release', sharedId);
     testRepo.new([sharedId], 'Local trunk target');
     testRepo.bookmark('local-trunk', '@');
@@ -106,6 +113,49 @@ trunkTest('marks the graph trunk bookmark and includes its remote', async ({ pag
             await setTrunk('main | local-trunk');
             await expect(trunk).toHaveCount(0);
             await expect(release).toBeVisible();
+
+            // The trunk still matches origin. Only the mirror has moved.
+            const jj = new JjService(testRepo.path, NO_OP_LOGGER);
+            try {
+                remote.new([sharedId], 'Advance the mirror');
+                remote.bookmarkMove('main', '@');
+                testRepo.fetchBookmarks('mirror');
+                await jj.moveBookmark('main', sharedId);
+            } finally {
+                await jj.dispose();
+            }
+            await setTrunk('main@origin');
+            await expect(trunk.locator('.pill-status')).toHaveText('1/2');
+            await expect(log.locator('[data-ref-name="main@mirror"] .pill-status')).toHaveText('↓1');
+            await expect(trunk.locator('.pill-label')).toHaveText('main');
+            await expect(trunk.locator('[title]')).toHaveAttribute(
+                'title',
+                /main@origin — synced\nmain@mirror — local is 1 commit behind/,
+            );
+            await trunk.locator('.pill-label').click({ button: 'right' });
+            await page.getByTestId('menu-item-jj-view.copyName').click();
+            await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('main@origin');
+            await log.screenshot({ path: path.join(ARTIFACT_DIR, 'bookmark-multiple-remotes.png') });
+            await capture();
+
+            const divider = page
+                .getByRole('separator', { name: 'Resize panels' })
+                .and(page.locator('[aria-orientation="horizontal"]'));
+            const box = await divider.boundingBox();
+            if (!box) {
+                throw new Error('Missing log divider');
+            }
+            const y = box.y + box.height / 2;
+            await page.mouse.move(box.x + box.width / 2, y);
+            await page.mouse.down();
+            await page.mouse.move(305, y, { steps: 6 });
+            await page.mouse.up();
+            await expect(trunk.locator('.pill-status')).toHaveText('1/2');
+            await expect(trunk.locator('.pill-status')).toHaveAccessibleName(/1 of 2 remotes synced.*main@mirror/);
+            await log.screenshot({ path: path.join(ARTIFACT_DIR, 'bookmark-multiple-remotes-compact.png') });
+            await capture();
+            await divider.press('End');
+            await expect(trunk.locator('.pill-status')).toHaveText('1/2');
         },
         { outputPath: path.join(ARTIFACT_DIR, 'graph-trunk-bookmark.gif') },
     );

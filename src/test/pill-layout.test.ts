@@ -202,6 +202,22 @@ describe('pill planning', () => {
         expect(plan.overflowWidth).toBe(0);
     });
 
+    it('adds counts only from spare space after fitting the names and both arrows', () => {
+        const topic = item({ key: 'topic', name: 'topic', statusText: { compact: '↑↓', counted: '↑10+ ↓2' } });
+        for (const specs of [[topic], [topic, item({ key: 'other', name: 'other' })]]) {
+            const prepared = preparePills(specs, measure);
+            const plan = (badgeBudget: number, maxBadgeWidth = badgeBudget) =>
+                planPills(prepared, { badgeBudget, maxBadgeWidth, subjectWidth: 0 }).visible;
+            const wide = plan(400);
+            const total = wide.reduce((sum, entry) => sum + entry.width, (specs.length - 1) * PILL_CHIP_GAP);
+            expect(wide[0].label.showCounts).toBe(true);
+            expect(plan(total - 1)[0].label.showCounts).toBeFalsy();
+            expect(plan(total - 1).map((entry) => entry.label.text)).toEqual(specs.map((spec) => spec.name));
+            expect(plan(400, wide[0].width - 1)[0].label.showCounts).toBeFalsy();
+            expect(plan(400)[0].label.showCounts).toBe(true);
+        }
+    });
+
     it('degrades names before it hides a kind', () => {
         const plan = layout(fiveRefs, computePillBudget(600, 10_000));
         expect(plan.hidden).toEqual([]);

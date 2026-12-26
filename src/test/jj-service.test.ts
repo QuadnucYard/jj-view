@@ -2241,6 +2241,50 @@ log = "none()"
         ]);
     });
 
+    test('getBookmarks distinguishes matching tracked bookmarks from untracked forks', async () => {
+        using remote = new ScopedTestRepo();
+        remote.init();
+        repo.addRemote('origin', remote.path);
+        repo.describe('published change');
+        repo.bookmark('topic', '@');
+        repo.gitPush('topic');
+        repo.addRemote('alice', remote.path);
+        repo.fetchBookmarks('alice');
+
+        const bookmarks = await jjService.getBookmarks({ allRemotes: true });
+        expect(bookmarks.find((ref) => ref.remote === 'origin')).toEqual({
+            name: 'topic',
+            remote: 'origin',
+            tracked: true,
+        });
+        expect(bookmarks.find((ref) => ref.remote === 'alice')).toEqual({
+            name: 'topic',
+            remote: 'alice',
+            tracked: false,
+        });
+    });
+
+    test('getBookmarks reports tracked counts from the local side for the requested names', async () => {
+        using remote = new ScopedTestRepo();
+        remote.init();
+        repo.addRemote('origin', remote.path);
+        repo.describe('shared base');
+        repo.bookmark('topic', '@');
+        repo.bookmark('another', '@');
+        repo.gitPush('topic');
+        repo.new(['topic'], 'first local commit');
+        repo.new(['@'], 'second local commit');
+        repo.bookmarkMove('topic', '@');
+
+        const bookmarks = await jjService.getBookmarks({ allRemotes: true, names: ['topic'] });
+        expect(bookmarks.some((ref) => ref.name === 'another')).toBe(false);
+        expect(bookmarks.find((ref) => ref.remote === 'origin')?.tracking).toEqual({
+            ahead: [2, 2],
+            behind: [0, 0],
+        });
+        expect(bookmarks.find((ref) => !ref.remote)?.tracking).toBeUndefined();
+    });
+
     test('getBookmarks with revision filters bookmarks by revision', async () => {
         using remoteRepo = new ScopedTestRepo();
         remoteRepo.init();
