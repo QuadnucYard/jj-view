@@ -2,6 +2,8 @@
 
 **JJ View** brings the power of [Jujutsu (jj)](https://github.com/martinvonz/jj) version control directly into VS Code. Visualize your revision graph, manage changes, and streamline your workflow without leaving the editor.
 
+See [features and fixes in this fork](docs/fork-changes.md) for a comparison with upstream JJ View.
+
 ![JJ View Overview](media/screenshots/scm-view.png)
 _JJ View Source Control & Interactive Revision Graph in VS Code (Theme: Default)._
 
@@ -99,9 +101,8 @@ _Multi-File Diff editor reviewing changes across revisions (Theme: Autumn)._
 Full support for working with multiple repositories and Jujutsu workspaces:
 
 - **Automatic Repository Detection**: Recursively scans workspace folders to discover and register all `jj` repositories.
-- **Stable Graph Focus**: The graph stays on your chosen repository while you navigate files. Enable **Follow Editor** in the graph toolbar to follow editors within your chosen repositories. This preference is remembered per workspace.
-- **Graph Repository Scope**: Use **Repositories** in the graph toolbar to choose which repositories it can follow. With one chosen repository, the graph stays focused on it. This selection is independent of VS Code's SCM repository visibility.
-- **Manual Switching**: Choose a repository in the graph toolbar, use SCM title actions, or run `Show Repository in JJ Log`. Explicitly showing an excluded repository includes it in the graph scope. Each repository retains its graph selection and scroll position while the view remains open.
+- **Graph focus** stays on your chosen repository while you navigate files. Enable **Follow Editor** in the graph toolbar to switch repositories with the active editor. JJ View remembers this preference per workspace.
+- **Switch repositories and workspaces** from the graph toolbar. Choose a repository, then one of its workspaces. Graph actions target that checkout independently of SCM. You can also use the SCM title action or run `Show Repository in JJ Log` to switch repositories.
 - **Workspace Management**: Create new `jj` workspaces directly from the UI, with configurable default locations (`.workspaces`).
 - **Workspace Actions**: Add, forget, or delete workspaces directly from the Log View context menu or workspace pills.
 - **SCM Workspace Picker**: Use **Switch Workspace in SCM...** in the Source Control toolbar or Command Palette to view another jj workspace. Each repository shows one workspace at a time, remembers the selection across reloads, and preserves unsaved description drafts while switching. SCM actions target the selected workspace; Explorer folders and graph focus stay independent.
