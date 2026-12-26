@@ -5,9 +5,30 @@
 import { render } from 'svelte/server';
 import { describe, expect, it } from 'vitest';
 import type { CommitDetailsPayload } from '../core/host/ipc/commit-details-schemas';
+import CommitDetails from '../core/webview/commit-details/CommitDetails.svelte';
 import CommitDetailsApp from '../core/webview/commit-details/CommitDetailsApp.svelte';
 
 describe('CommitDetailsApp SSR Rendering', () => {
+    it('switches the refresh button to a spinning loading icon only during refresh', () => {
+        const renderRefresh = (isRefreshing: boolean) =>
+            render(CommitDetails, {
+                props: {
+                    changeId: 'kxyz',
+                    commitId: 'abcdef',
+                    description: '',
+                    files: [],
+                    isImmutable: false,
+                    isRefreshing,
+                    onRefresh: () => {},
+                    onSave: () => {},
+                    onOpenDiff: () => {},
+                    onOpenMultiDiff: () => {},
+                },
+            }).body;
+        expect(renderRefresh(false)).toContain('codicon-refresh');
+        expect(renderRefresh(true)).toContain('codicon-loading codicon-modifier-spin');
+    });
+
     it('successfully server-renders standard commit details into HTML without errors or effect_orphan', () => {
         const initialCommit: CommitDetailsPayload = {
             changeId: 'krsyowswxmxnqznrtlpuyutskyzrpunp',

@@ -20,6 +20,7 @@ interface ScmPaneClientModule {
         options: {
             snapshot: ScmSnapshot;
             workspaceRoot: string;
+            onCommit?: (message: string) => Promise<void>;
             repositories?: Array<{ workspaceRoot: string; snapshot: ScmSnapshot }>;
         },
     ) => () => void;
@@ -51,6 +52,7 @@ export function mountScmPane(
     options: {
         snapshot: ScmSnapshot;
         workspaceRoot: string;
+        onCommit?: (message: string) => Promise<void>;
         repositories?: Array<{ workspaceRoot: string; snapshot: ScmSnapshot }>;
     },
 ): () => void {
@@ -64,7 +66,7 @@ export function mountScmPane(
             rootContext: new ContextKeyService(),
             openDiffOnClick: true,
             onOpenResource: () => {},
-            onCommit: () => {},
+            onCommit: options.onCommit ?? (() => {}),
             onSetDescription: () => {},
             onAction: () => {},
         },
@@ -160,6 +162,40 @@ function createDagSnapshot(): ScmSnapshot {
 }
 
 describe('ScmPane client keyed rendering (#668)', () => {
+    it('preserves the draft when Commit finishes without a working-copy transition', async () => {
+        const target = document.createElement('div');
+        document.body.appendChild(target);
+        const submitted: string[] = [];
+        const pending = Promise.withResolvers<void>();
+        const unmount = clientMod.mountScmPane(target, {
+            snapshot: createDagSnapshot(),
+            workspaceRoot: '/mock/repo',
+            onCommit: (message) => {
+                submitted.push(message);
+                return pending.promise;
+            },
+        });
+        try {
+            const input = target.querySelector('textarea');
+            const button = target.querySelector<HTMLButtonElement>('[data-testid="scm-commit-button"]');
+            if (!input || !button) {
+                throw new Error('Missing SCM input controls');
+            }
+            input.value = 'Keep this draft';
+            input.dispatchEvent(new Event('input', { bubbles: true }));
+            button.click();
+            button.click();
+            await expect.poll(() => button.disabled).toBe(true);
+            expect(submitted).toEqual(['Keep this draft']);
+            pending.resolve();
+            await expect.poll(() => button.disabled).toBe(false);
+            expect(input.value).toBe('Keep this draft');
+        } finally {
+            unmount();
+            target.remove();
+        }
+    });
+
     it('mounts DAG ancestors with duplicate prefixes without duplicate-key errors in single-repo and multi-repo modes', () => {
         const dagSnap = createDagSnapshot();
         const secondSnap: ScmSnapshot = {

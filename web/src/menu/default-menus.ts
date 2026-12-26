@@ -66,10 +66,10 @@ export const DEFAULT_PACKAGE_JSON_CONTRIBUTES: PackageJsonContributes = {
         manifestCmd('jj-view.focusRepository', 'command.focusRepository.title', '$(eye)'),
         manifestCmd('jj-view.newMergeChange', 'command.newMergeChange.title', '$(git-merge)'),
         manifestCmd('jj-view.new', 'command.new.title', '$(plus)'),
-        manifestCmd('jj-view.setDescription', 'command.setDescription.title', '$(edit)'),
+        manifestCmd('jj-view.setDescription', 'command.setDescription.title', '$(save)'),
         manifestCmd('jj-view.describePrompt', 'command.describePrompt.title', '$(sparkle)'),
         manifestCmd('jj-view.focusDescriptionInput', 'command.focusDescriptionInput.title', '$(edit)'),
-        manifestCmd('jj-view.commit', 'command.commit.title', '$(git-commit)'),
+        manifestCmd('jj-view.commit', 'command.commit.title', '$(check)'),
         manifestCmd('jj-view.commitPrompt', 'command.commitPrompt.title', '$(sparkle)'),
         manifestCmd('jj-view.compareWithWorkingCopy', 'command.compareWithWorkingCopy.title', '$(git-compare)'),
         manifestCmd('jj-view.compareFileWith', 'command.compareFileWith.title', '$(git-compare)'),
@@ -110,11 +110,11 @@ export const DEFAULT_PACKAGE_JSON_CONTRIBUTES: PackageJsonContributes = {
         manifestCmd('jj-view.squashSelectionIntoParent', 'command.squashSelectionIntoParent.title', '$(arrow-down)'),
         manifestCmd('jj-view.openMergeEditor', 'command.openMergeEditor.title', '$(git-merge)'),
         manifestCmd('jj-view.completeSquashRevision', 'command.completeSquashRevision.title', '$(check)'),
-        manifestCmd('jj-view.rebaseOntoSelected', 'command.rebaseOntoSelected.title', '$(git-merge)'),
+        manifestCmd('jj-view.rebaseOntoSelected', 'command.rebaseOntoSelected.title', '$(arrow-swap)'),
         manifestCmd('jj-view.simplifyParents', 'command.simplifyParents.title'),
-        manifestCmd('jj-view.showDetails', 'command.showDetails.title', '$(list-selection)'),
+        manifestCmd('jj-view.showDetails', 'command.showDetails.title', '$(preview)'),
         manifestCmd('jj-view.discardChange', 'command.discardChange.title', '$(discard)'),
-        manifestCmd('jj-view.squashHunkIntoParent', 'command.squashHunkIntoParent.title', '$(repo-pull)'),
+        manifestCmd('jj-view.squashHunkIntoParent', 'command.squashHunkIntoParent.title', '$(arrow-down)'),
         manifestCmd('jj-view.squashFilesIntoChild', 'command.squashFilesIntoChild.title', '$(arrow-up)'),
         manifestCmd('jj-view.squashFilesIntoParent', 'command.squashFilesIntoParent.title', '$(arrow-down)'),
         manifestCmd(
@@ -128,7 +128,7 @@ export const DEFAULT_PACKAGE_JSON_CONTRIBUTES: PackageJsonContributes = {
         manifestCmd('jj-view.advanceBookmark', 'command.advanceBookmark.title', '$(bookmark)'),
         manifestCmd('jj-view.advanceBookmarkAndUpload', 'command.advanceBookmarkAndUpload.title', '$(cloud-upload)'),
         manifestCmd('jj-view.upload', 'command.upload.title', '$(cloud-upload)'),
-        manifestCmd('jj-view.uploadStack', 'command.uploadStack.title', '$(cloud-upload)'),
+        manifestCmd('jj-view.uploadStack', 'command.uploadStack.title', '$(layers)'),
         manifestCmd('jj-view.sync', 'command.sync.title', '$(sync)'),
         manifestCmd('jj-view.deleteBookmark', 'command.deleteBookmark.title', '$(trash)'),
         manifestCmd('jj-view.absorb', 'command.absorb.title', '$(magnet)'),
@@ -467,10 +467,6 @@ export const DEFAULT_PACKAGE_JSON_CONTRIBUTES: PackageJsonContributes = {
                 group: 'navigation@2',
             },
             {
-                command: 'jj-view.commit',
-                group: 'navigation@3',
-            },
-            {
                 command: 'jj-view.refresh',
                 group: 'navigation@10',
             },
@@ -483,7 +479,7 @@ export const DEFAULT_PACKAGE_JSON_CONTRIBUTES: PackageJsonContributes = {
         'scm/resourceGroup/context': [
             {
                 command: 'jj-view.abandonDescendants',
-                group: 'inline@3',
+                group: 'z_abandon',
                 when: 'scmResourceGroupState =~ /\\bjj\\.group\\.allowAbandon\\b/',
             },
             {

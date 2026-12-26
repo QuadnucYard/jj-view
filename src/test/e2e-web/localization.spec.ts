@@ -89,6 +89,7 @@ test.describe('Standalone Web Localization (i18n)', () => {
 
         // Verify initial English state
         await expect(page.locator('[data-testid="scm-header"] .scm-title')).toContainText('SOURCE CONTROL');
+        await expect(page.getByTestId('scm-commit-button')).toHaveAccessibleName('Commit');
         await expect(page.locator('[data-testid="status-connection"]')).toContainText('Host Connected');
 
         const gifPath = path.join(ARTIFACT_DIR, 'l10n-live-switch.gif');
@@ -113,6 +114,7 @@ test.describe('Standalone Web Localization (i18n)', () => {
 
                 // Live UI switch without page reload
                 await expect(modal.locator('#settings-title')).toHaveText('设置');
+                await expect(page.getByTestId('scm-commit-button')).toHaveAccessibleName('提交');
                 await expect(page.locator('[data-testid="scm-header"] .scm-title')).toContainText('源代码管理');
                 await expect(page.locator('[data-testid="log-header"] .log-title')).toContainText('JJ 日志');
                 await expect(page.locator('[data-testid="status-connection"]')).toContainText('主机已连接');

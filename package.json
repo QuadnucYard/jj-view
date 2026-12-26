@@ -397,7 +397,7 @@
                 "command": "jj-view.setDescription",
                 "title": "%command.setDescription.title%",
                 "category": "JJ View",
-                "icon": "$(edit)"
+                "icon": "$(save)"
             },
             {
                 "command": "jj-view.describePrompt",
@@ -421,7 +421,7 @@
                 "command": "jj-view.commit",
                 "title": "%command.commit.title%",
                 "category": "JJ View",
-                "icon": "$(git-commit)"
+                "icon": "$(check)"
             },
             {
                 "command": "jj-view.commitPrompt",
@@ -662,7 +662,7 @@
                 "command": "jj-view.showDetails",
                 "title": "%command.showDetails.title%",
                 "category": "JJ View",
-                "icon": "$(inspect)"
+                "icon": "$(preview)"
             },
             {
                 "command": "jj-view.discardChange",
@@ -674,7 +674,7 @@
                 "command": "jj-view.squashHunkIntoParent",
                 "title": "%command.squashHunkIntoParent.title%",
                 "category": "JJ View",
-                "icon": "$(repo-pull)"
+                "icon": "$(arrow-down)"
             },
             {
                 "command": "jj-view.squashFilesIntoChild",
@@ -1645,24 +1645,28 @@
                 },
                 {
                     "command": "jj-view.new",
-                    "group": "navigation@1"
+                    "group": "navigation@1",
+                    "when": "scmProvider =~ /^jj-/"
                 },
                 {
                     "command": "jj-view.setDescription",
-                    "group": "navigation@2"
+                    "group": "navigation@2",
+                    "when": "scmProvider =~ /^jj-/"
                 },
                 {
                     "command": "jj-view.commit",
-                    "group": "navigation@3"
+                    "group": "navigation@3",
+                    "when": "scmProvider =~ /^jj-/"
                 },
                 {
                     "command": "jj-view.refresh",
-                    "group": "navigation@10"
+                    "group": "navigation@10",
+                    "when": "scmProvider =~ /^jj-/"
                 },
                 {
                     "command": "jj-view.manageAuth",
                     "group": "navigation@0",
-                    "when": "jj.codeForgeAuthManageable"
+                    "when": "scmProvider =~ /^jj-/ && jj.codeForgeAuthManageable"
                 }
             ],
             "scm/resourceGroup/context": [
@@ -1683,7 +1687,7 @@
                 },
                 {
                     "command": "jj-view.abandonDescendants",
-                    "group": "inline@3",
+                    "group": "z_abandon",
                     "when": "scmResourceGroupState =~ /\\bjj\\.group\\.allowAbandon\\b/"
                 },
                 {

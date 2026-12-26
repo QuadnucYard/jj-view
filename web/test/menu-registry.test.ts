@@ -6,14 +6,57 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { ContextKeyService } from '../src/menu/context-key-service';
-import { MenuRegistry, parseMenuGroup, resolveIconClass } from '../src/menu/menu-registry';
+import { MenuRegistry, parseMenuGroup, resolveCommandLabel, resolveIconClass } from '../src/menu/menu-registry';
 import type { PackageJsonContributes } from '../src/menu/menu-types';
 
-describe('Native SCM folder menus', () => {
+describe('Native SCM menus', () => {
     const manifest = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')) as {
         contributes: PackageJsonContributes;
     };
     const registry = new MenuRegistry(manifest.contributes);
+
+    it('shows native JJ toolbar actions only on JJ providers in colocated repositories', () => {
+        const actionsFor = (scmProvider: string) => {
+            const context = new ContextKeyService(undefined, {
+                scmProvider,
+                'scm.providerCount': 2,
+                'jj.codeForgeAuthManageable': true,
+            });
+            return registry.getInlineActions('scm/title', context).map((action) => action.command);
+        };
+        expect(actionsFor('git')).toEqual([]);
+        expect(actionsFor('jj-/repo')).toContain('jj-view.commit');
+    });
+
+    it('keeps action icons consistent between native and standalone menus', () => {
+        const web = new MenuRegistry();
+        const icons = {
+            commit: 'check',
+            setDescription: 'save',
+            describe: 'edit',
+            edit: 'sign-in',
+            squashHunkIntoParent: 'arrow-down',
+            showDetails: 'preview',
+            uploadStack: 'layers',
+            rebaseOntoSelected: 'arrow-swap',
+        };
+        for (const [name, icon] of Object.entries(icons)) {
+            for (const menu of [registry, web]) {
+                expect(menu.getCommand(`jj-view.${name}`)?.icon).toBe(`$(${icon})`);
+            }
+        }
+    });
+
+    it('keeps Abandon Descendants in the group menu and only Abandon inline', () => {
+        const group = new ContextKeyService(undefined, { scmResourceGroupState: 'jj.group.allowAbandon' });
+        for (const menu of [registry, new MenuRegistry()]) {
+            const items = menu.getMenuItems('scm/resourceGroup/context', group);
+            expect(items).toContainEqual(expect.objectContaining({ command: 'jj-view.abandon', isInline: true }));
+            expect(items).toContainEqual(
+                expect.objectContaining({ command: 'jj-view.abandonDescendants', isInline: false }),
+            );
+        }
+    });
 
     it.each([
         'jj.group.workingCopy',
@@ -110,6 +153,15 @@ describe('ContextKeyService', () => {
 });
 
 describe('MenuRegistry & Icon Resolution', () => {
+    it('separates leading authentication icons from their localized labels', () => {
+        expect(resolveCommandLabel('$(key) Token')).toEqual({ label: 'Token', iconClass: 'codicon codicon-key' });
+        expect(resolveCommandLabel('$(refresh) Réinitialiser')).toEqual({
+            label: 'Réinitialiser',
+            iconClass: 'codicon codicon-refresh',
+        });
+        expect(resolveCommandLabel('Literal $(key)')).toEqual({ label: 'Literal $(key)' });
+    });
+
     it('resolves standard and custom codicon classes', () => {
         expect(resolveIconClass('$(plus)')).toBe('codicon codicon-plus');
         expect(resolveIconClass('$(check)')).toBe('codicon codicon-check');
@@ -152,7 +204,7 @@ describe('MenuRegistry & Icon Resolution', () => {
         let commands = actions.map((a) => a.command);
         expect(commands).toContain('jj-view.new');
         expect(commands).toContain('jj-view.setDescription');
-        expect(commands).toContain('jj-view.commit');
+        expect(commands).not.toContain('jj-view.commit');
         expect(commands).toContain('jj-view.refresh');
         expect(commands).not.toContain('jj-view.focusRepository');
 

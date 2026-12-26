@@ -15,6 +15,7 @@ import type { ScmModel } from '../../src/core/scm-model';
 import { Uri } from '../../src/core/uri-utils';
 import { buildGraph, TestRepo } from '../../src/test/test-repo';
 import type { LoggerChannel } from '../../src/utils/output-channel';
+import { createAbandonPayload } from '../src/commands/payloads/abandon.payload';
 import { createShowDetailsPayload } from '../src/commands/payloads/details.payload';
 import { createRemoteFileUrlPayload } from '../src/commands/payloads/remote-file-url.payload';
 import { createRestoreFileFromRevisionPayload } from '../src/commands/payloads/restore-file-from-revision.payload';
@@ -29,6 +30,12 @@ import { DEFAULT_PACKAGE_JSON_CONTRIBUTES } from '../src/menu/default-menus';
 import { createMock } from './test-mock';
 
 describe('registerWebCommands', () => {
+    it('targets the working copy for both SCM abandon actions despite the graph selection', () => {
+        const selection = ['other-change'];
+        expect(createAbandonPayload([{ groupId: 'working-copy' }], selection).revisions).toEqual(['@']);
+        expect(createAbandonPayload([], selection).revisions).toEqual(selection);
+    });
+
     function setupTestEnvironment(options?: { logViewController?: LogViewController }) {
         const openedCommitDetails: string[] = [];
         const mockRemoteHost = createMock<RemoteHostSystem>({

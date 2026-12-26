@@ -765,15 +765,14 @@ async function handleOpenResource(state: JjResourceState, options?: { preview?: 
     }
 }
 
-function handleCommit(message: string, targetWorkspaceRoot?: string): void {
+function handleCommit(message: string, targetWorkspaceRoot?: string): Promise<void> {
     if (targetWorkspaceRoot) {
-        void handleAction('jj-view.commit', {
+        return handleAction('jj-view.commit', {
             description: message,
             rootUri: Uri.file(targetWorkspaceRoot),
         });
-        return;
     }
-    void handleAction('jj-view.commit', message);
+    return handleAction('jj-view.commit', message);
 }
 
 function handleSetDescription(message: string, targetWorkspaceRoot?: string): void {

@@ -13,8 +13,9 @@ See the [README](../README.md) for features shared with upstream.
 
 | Upstream workflow | What the fork adds |
 | --- | --- |
+| Save a description or commit from SCM | **Set Description** uses a save icon and **Commit** uses a checkmark. In the standalone app the checkmark sits beside each message box and the draft stays visible until the working copy changes. In VS Code the JJ toolbar actions appear only on Jujutsu providers, keeping duplicate buttons off Git repositories. |
 | Set the working-copy description from a prompt | **Describe** opens a prefilled prompt for a mutable change. For an empty ancestor, use its graph row. An empty VS Code SCM group can target the working copy instead. |
-| Abandon selected revisions | **Abandon Descendants** previews the scope and abandons the selected revision **and** its descendants after confirmation. All affected revisions must be mutable. |
+| Abandon selected revisions | Only **Abandon** has a trash button on the SCM group. Choose **Abandon Descendants** from the SCM or graph context menu to preview and confirm abandoning the selected revision **and** its descendants. All affected revisions must be mutable. |
 | Squash a revision into a parent or ancestor | **Squash Descendants into This Revision** folds all descendant branches into the selected change. Review the combined description before completing the squash. JJ View checks that all affected changes are mutable and that the reviewed set still matches. |
 | Squash selected lines into the parent | **Squash Selection into Ancestor** sends just the selected lines from a mutable revision to a chosen mutable ancestor. |
 | Pick a revision by a truncated subject | Search the full subject and message body. The standalone app also shows a scrollable preview of the highlighted revision's message. |
@@ -57,6 +58,8 @@ See the [README](../README.md) for features shared with upstream.
 ### Graph and workspace selection
 
 - Graph commands use the displayed checkout and selection even when SCM targets another workspace. Switching focus after a stale-workspace error still recovers the original checkout.
+- The standalone Working Copy group's abandon actions always target `@`, even with another revision selected in the graph.
+- **Upload Stack** uses layers and **Rebase onto Selected** uses opposing arrows in both hosts.
 - Rapid clicks no longer bounce between selections or show files from an older preview. The graph restores its contents when VS Code resumes.
 - Filtered history leaves a gap where parents were omitted, so unrelated commits no longer appear connected. Bookmark sync checks include remotes outside the visible graph and exclude JJ's local Git mirror.
 - Commit previews stay clear of the drop target while dragged bookmarks and tags follow the pointer. **Escape** cancels a drag without clearing selection. Hover actions stay hidden if they would appear directly under a stationary pointer.
@@ -64,6 +67,7 @@ See the [README](../README.md) for features shared with upstream.
 
 ### Files, diffs and conflicts
 
+- **Show Details** uses a preview icon and **Squash Hunk into Parent** uses the same down arrow as other parent squashes.
 - **Opening files in VS Code** preserves the selection and scroll position when jumping from a revision or diff to the working file. SCM clicks reuse the active editor group, and symlinked workspace paths reuse existing tabs.
 - **After a commit**, open working-copy diffs for committed files follow the committed change, even if SCM hides the parent. Uncommitted files, unsaved buffers and explicit comparisons keep their targets.
 - **During refresh**, diff reads retry when cached data changes mid-read. Concurrent saves to the same revision and file through different editor paths no longer let an older read replace newer content.
@@ -72,12 +76,14 @@ See the [README](../README.md) for features shared with upstream.
 
 ### Commit Details
 
+- **Refresh change details** shows a spinner while the refresh runs.
 - Changed files and conflicts appear before line counts finish. Late counts cannot overwrite a newer revision's file list.
 - Range selection follows visible tree order. Collapsing a folder removes hidden files from the selection before a file action runs.
 - Message text, selection and ruler highlights stay aligned when scrolling or resizing.
 
 ## Platform and development fixes
 
+- The standalone **Manage Authentication** picker displays icons beside its labels and keeps icon markup out of search results.
 - **Linux and WSL** use polling in the VS Code extension even when `jj-view.fileWatcherMode` is `watch`, avoiding native watcher hangs. The standalone Linux server retains its own watcher.
 - **Windows builds** run the formatter through Node and let Go select the server executable name, so rebuilding updates `jj-view.exe`.
 - **Standalone web development** uses the source entry point for hot reload and serves built worker assets from `/dist` without transforming them.

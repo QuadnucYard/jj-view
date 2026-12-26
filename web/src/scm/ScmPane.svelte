@@ -28,7 +28,7 @@ interface Props {
     openDiffOnClick?: boolean;
     editableMutableDiffs?: boolean;
     onOpenResource: (state: JjResourceState, options?: { preview?: boolean }) => void;
-    onCommit: (message: string, workspaceRoot?: string) => void;
+    onCommit: (message: string, workspaceRoot?: string) => Promise<void> | void;
     onSetDescription: (message: string, workspaceRoot?: string) => void;
     onAction: (command: string, payload?: unknown) => void;
     onFocusRepository?: (workspaceRoot: string) => void;
@@ -222,11 +222,7 @@ function getRepoTitleActions(entry: ScmRepositoryEntry): ResolvedMenuItem[] {
         context={rootContext}
         showActions={!isMultiRepo}
         onAction={(cmd) => {
-            if (cmd === 'jj-view.commit') {
-                const msg = currentDescription;
-                currentDescription = '';
-                onCommit(msg);
-            } else if (cmd === 'jj-view.setDescription') {
+            if (cmd === 'jj-view.setDescription') {
                 onSetDescription(currentDescription);
             } else {
                 onAction(cmd);
@@ -318,11 +314,7 @@ function getRepoTitleActions(entry: ScmRepositoryEntry): ResolvedMenuItem[] {
                                         onclick={(e) => {
                                             e.stopPropagation();
                                             onFocusRepository?.(root);
-                                            if (action.command === 'jj-view.commit') {
-                                                const msg = getRepoDescription(entry);
-                                                setRepoDescription(root, '');
-                                                onCommit(msg, root);
-                                            } else if (action.command === 'jj-view.setDescription') {
+                                            if (action.command === 'jj-view.setDescription') {
                                                 onSetDescription(getRepoDescription(entry), root);
                                             } else {
                                                 onAction(action.command, { rootUri: Uri.file(root) });
@@ -354,8 +346,7 @@ function getRepoTitleActions(entry: ScmRepositoryEntry): ResolvedMenuItem[] {
                                 onDraftWithAgent={onDraftWithAgent ? () => onDraftWithAgent(root) : undefined}
                                 onCommit={(msg) => {
                                     onFocusRepository?.(root);
-                                    setRepoDescription(root, '');
-                                    onCommit(msg, root);
+                                    return onCommit(msg, root);
                                 }}
                                 onSetDescription={(msg) => {
                                     onFocusRepository?.(root);
@@ -476,10 +467,7 @@ function getRepoTitleActions(entry: ScmRepositoryEntry): ResolvedMenuItem[] {
             changeId={currentEntry?.change_id}
             {isSidecarAvailable}
             onDraftWithAgent={onDraftWithAgent ? () => onDraftWithAgent(workspaceRoot) : undefined}
-            onCommit={(msg) => {
-                currentDescription = '';
-                onCommit(msg);
-            }}
+            {onCommit}
             onSetDescription={(msg) => onSetDescription(msg)}
             onValueChange={(val) => {
                 currentDescription = val;

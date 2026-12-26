@@ -888,7 +888,7 @@ test.describe('SCM Pane E2E', () => {
         const initialId = commits.initial.changeId;
         const workspaceRootId = repo.getParents(initialId)[0];
 
-        const { page } = await vscode.openWorkspace(repo);
+        const { page } = await vscode.openWorkspace(repo, { 'git.enabled': false });
 
         await focusSCM(page);
 
@@ -900,6 +900,7 @@ test.describe('SCM Pane E2E', () => {
 
             // Commit using button inside the Source Control view title bar
             const commitButton = page.getByRole('button', { name: 'Commit (Ctrl+Enter)' }).first();
+            await expect(commitButton).toHaveClass(/codicon-check/);
             await commitButton.click();
 
             await expect(async () => {

@@ -38,6 +38,15 @@ export function resolveIconClass(icon: string | { light?: string; dark?: string 
     return `codicon codicon-${name}`;
 }
 
+/** Parse the leading Codicon in a VS Code command label, leaving user text untouched. */
+export function resolveCommandLabel(label: string): { label: string; iconClass?: string } {
+    const prefix = label.match(/^(\$\([\w-]+\))\s+/);
+    if (!prefix) {
+        return { label };
+    }
+    return { label: label.slice(prefix[0].length), iconClass: resolveIconClass(prefix[1]) };
+}
+
 export interface ParsedGroup {
     readonly groupName: string;
     readonly order: number;

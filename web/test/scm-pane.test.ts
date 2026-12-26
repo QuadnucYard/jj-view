@@ -126,7 +126,8 @@ describe('Web SCM Components (SSR & Rendering)', () => {
             expect(html).toContain('SOURCE CONTROL');
             expect(html).toContain('scm-title-action-jj-view.new');
             expect(html).toContain('scm-title-action-jj-view.setDescription');
-            expect(html).toContain('scm-title-action-jj-view.commit');
+            expect(html).not.toContain('scm-title-action-jj-view.commit');
+            expect(html).toContain('codicon-save');
             expect(html).toContain('scm-title-action-jj-view.refresh');
         });
     });
@@ -145,6 +146,8 @@ describe('Web SCM Components (SSR & Rendering)', () => {
             expect(html).toContain('feat: add new feature description');
             expect(html).toContain('scm-input-textarea');
             expect(html).toContain('scm-input-container');
+            expect(html).toContain('scm-commit-button');
+            expect(html).toContain('codicon-check');
         });
     });
 

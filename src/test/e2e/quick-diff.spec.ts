@@ -118,8 +118,8 @@ test.describe('Quick Diff E2E', () => {
         // 2. Open Gutter Peek View
         const { peekView } = await openGutterPeekView(page, editor);
 
-        // 3. Click Squash Hunk into Parent Button (codicon-repo-pull)
-        const squashIcon = peekView.locator('.codicon-repo-pull');
+        // 3. Click Squash Hunk into Parent
+        const squashIcon = peekView.locator('.codicon-arrow-down[aria-label="Squash Hunk into Parent"]');
         await expect(squashIcon).toBeVisible({ timeout: 5000 });
         await hoverAndClick(peekView, squashIcon);
 
@@ -260,7 +260,8 @@ test.describe('Quick Diff E2E', () => {
             },
         ]);
 
-        const { page } = await vscode.openWorkspace(repo);
+        // Keep the peek on JJ's provider when Git also sees the colocated working copy.
+        const { page } = await vscode.openWorkspace(repo, { 'git.enabled': false });
 
         // 1. Open the file
         const editor = await openFileInEditor(vscode, page, fileName);
@@ -268,8 +269,8 @@ test.describe('Quick Diff E2E', () => {
         // 2. Open Gutter Peek View for the FIRST hunk
         const { peekView } = await openGutterPeekView(page, editor);
 
-        // 3. Click Squash Hunk into Parent Button (codicon-repo-pull)
-        const squashIcon = peekView.locator('.codicon-repo-pull');
+        // 3. Click Squash Hunk into Parent
+        const squashIcon = peekView.locator('.codicon-arrow-down[aria-label="Squash Hunk into Parent"]');
         await expect(squashIcon).toBeVisible({ timeout: 5000 });
         await hoverAndClick(peekView, squashIcon);
 

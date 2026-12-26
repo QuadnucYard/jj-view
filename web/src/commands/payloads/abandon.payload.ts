@@ -4,30 +4,13 @@
  */
 
 import type { AbandonPayload } from '../../../../src/core/commands/abandon';
-import { extractRevisions, isCurrentWorkingCopyResourceGroup } from '../../../../src/core/commands/command-utils';
+import { extractSelectedOrArgRevisions } from '../../../../src/core/commands/command-utils';
 
 export function createAbandonPayload(args: unknown[], selectedCommitIds?: string[]): AbandonPayload {
-    let revisions: string[] = [];
-
-    if (args.some((arg) => isCurrentWorkingCopyResourceGroup(arg))) {
-        revisions = ['@'];
-    } else {
-        const argRevisions = extractRevisions(args);
-        if (argRevisions.length > 1) {
-            revisions = argRevisions;
-        } else if (argRevisions.length === 1) {
-            const clicked = argRevisions[0];
-            if (selectedCommitIds?.includes(clicked)) {
-                revisions = selectedCommitIds;
-            } else {
-                revisions = [clicked];
-            }
-        } else if (selectedCommitIds && selectedCommitIds.length > 0) {
-            revisions = selectedCommitIds;
-        } else {
-            revisions = ['@'];
-        }
+    // Web SCM group actions carry a groupId instead of a native resource group.
+    if (args.some((arg) => typeof arg === 'object' && arg && 'groupId' in arg && arg.groupId === 'working-copy')) {
+        return { revisions: ['@'] };
     }
-
-    return { revisions };
+    const revisions = extractSelectedOrArgRevisions(args, selectedCommitIds);
+    return { revisions: revisions.length ? revisions : ['@'] };
 }

@@ -962,7 +962,7 @@ function getFileStatusLabel(status: JjStatusEntry['status']): string {
                             onclick={onRefresh}
                             disabled={isRefreshing}
                         >
-                            <span class="codicon codicon-refresh" class:codicon-modifier-spin={isRefreshing} aria-hidden="true"></span>
+                            <span class="codicon {isRefreshing ? 'codicon-loading codicon-modifier-spin' : 'codicon-refresh'}" aria-hidden="true"></span>
                         </button>
                     {/if}
                 </div>

@@ -120,6 +120,7 @@ import type { JjRepositoryManager } from '../../../src/core/jj-repository-manage
 import { t } from '../../../src/core/l10n';
 import type { ScmModel } from '../../../src/core/scm-model';
 import type { LoggerChannel } from '../../../src/utils/output-channel';
+import { resolveCommandLabel } from '../menu/menu-registry';
 import { createAbandonPayload } from './payloads/abandon.payload';
 import { createAbsorbPayload } from './payloads/absorb.payload';
 import { createSetBookmarkPayload } from './payloads/bookmark.payload';
@@ -623,7 +624,8 @@ export function registerWebCommands(options: RegisterWebCommandsOptions): void {
             });
         }
 
-        const choice = await hostEnvironment.ui.showQuickPick(items, {
+        const choices = items.map((item) => ({ ...item, ...resolveCommandLabel(item.label) }));
+        const choice = await hostEnvironment.ui.showQuickPick(choices, {
             placeHolder: t('Manage Authentication for {0}', activeProvider.displayName),
         });
 

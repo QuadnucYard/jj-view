@@ -5,6 +5,7 @@
 <script lang="ts">
 import { onMount } from 'svelte';
 import { t } from '../../../src/core/l10n';
+import { resolveManifestCommandTitle } from '../l10n/locale-loader';
 
 interface Props {
     value?: string;
@@ -13,7 +14,7 @@ interface Props {
     titleWidthRuler?: number;
     bodyWidthRuler?: number;
     isSidecarAvailable?: boolean;
-    onCommit: (message: string) => void;
+    onCommit: (message: string) => Promise<void> | void;
     onSetDescription: (message: string) => void;
     onValueChange?: (message: string) => void;
     onDraftWithAgent?: () => Promise<string | undefined>;
@@ -40,6 +41,9 @@ let previousValue = $state(value);
 let previousChangeId = $state(changeId);
 let textareaEl: HTMLTextAreaElement | null = $state(null);
 let isDrafting = $state(false);
+let isCommitting = $state(false);
+const isMac = typeof navigator !== 'undefined' && /Mac|iPod|iPhone|iPad/.test(navigator.platform);
+const commitLabel = $derived(resolveManifestCommandTitle('%command.commit.title%'));
 
 $effect(() => {
     if (changeId !== previousChangeId) {
@@ -65,24 +69,25 @@ $effect(() => {
     }
 });
 
-function triggerCommit(): void {
-    const messageToCommit = description;
-    onCommit(messageToCommit);
-    description = '';
-    previousValue = '';
-    onValueChange?.('');
-    if (textareaEl) {
-        textareaEl.style.height = 'auto';
+async function triggerCommit(): Promise<void> {
+    if (isCommitting || isDrafting) {
+        return;
+    }
+    isCommitting = true;
+    try {
+        // Only a change of working copy confirms success. A failed command keeps the draft.
+        await onCommit(description);
+    } finally {
+        isCommitting = false;
     }
 }
 
 function handleKeyDown(e: KeyboardEvent): void {
-    const isMac = typeof navigator !== 'undefined' && /Mac|iPod|iPhone|iPad/.test(navigator.platform);
     const modKey = isMac ? e.metaKey : e.ctrlKey;
 
     if (modKey && e.key === 'Enter') {
         e.preventDefault();
-        triggerCommit();
+        void triggerCommit();
         return;
     }
 
@@ -132,6 +137,7 @@ onMount(() => {
             class="scm-textarea"
             class:with-agent-btn={Boolean(onDraftWithAgent)}
             data-testid="scm-input-textarea"
+            readonly={isCommitting}
             placeholder={placeholder ?? t('Describe your changes... (Ctrl+Enter to commit, Ctrl+S to set description)')}
             rows={3}
             onkeydown={handleKeyDown}
@@ -147,27 +153,73 @@ onMount(() => {
                 title={isDrafting ? t('Drafting description with AI agent...') : t('Draft description with AI agent')}
                 aria-label={t('Draft description with AI agent')}
                 onclick={handleDraftWithAgent}
-                disabled={isDrafting}
+                disabled={isDrafting || isCommitting}
             >
                 <i class={isDrafting ? 'codicon codicon-loading codicon-modifier-spin' : 'codicon codicon-sparkle'} aria-hidden="true"></i>
             </button>
         {/if}
     </div>
+    <button
+        type="button"
+        class="commit-button"
+        data-testid="scm-commit-button"
+        title={`${commitLabel} (${isMac ? 'Cmd' : 'Ctrl'}+Enter)`}
+        aria-label={commitLabel}
+        aria-keyshortcuts={isMac ? 'Meta+Enter' : 'Control+Enter'}
+        disabled={isDrafting || isCommitting}
+        onclick={triggerCommit}
+    >
+        <i class="codicon codicon-check" aria-hidden="true"></i>
+    </button>
 </div>
 
 <style>
 .scm-input-container {
     padding: 8px 12px 6px;
     display: flex;
-    flex-direction: column;
+    align-items: flex-start;
     gap: 8px;
-    background-color: var(--vscode-sideBar-background, #171717);
+    background-color: var(--vscode-sideBar-background);
     box-sizing: border-box;
 }
 
 .textarea-wrapper {
     position: relative;
-    width: 100%;
+    flex: 1;
+    min-width: 0;
+}
+
+.commit-button {
+    --commit-background: var(--vscode-button-background);
+    display: grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    margin-top: 6px;
+    padding: 0;
+    border: none;
+    border-radius: 4px;
+    background-color: var(--commit-background);
+    color: var(--vscode-button-foreground);
+    cursor: pointer;
+}
+
+.commit-button:hover:not(:disabled) {
+    --commit-background: var(--vscode-button-hoverBackground);
+}
+
+:global(body.vscode-light) .commit-button {
+    background-color: color-mix(in srgb, var(--commit-background) 75%, var(--vscode-foreground));
+}
+
+.commit-button:disabled {
+    cursor: default;
+    opacity: 0.7;
+}
+
+.commit-button:focus-visible {
+    outline: 1px solid var(--vscode-focusBorder);
+    outline-offset: 2px;
 }
 
 .scm-textarea {
