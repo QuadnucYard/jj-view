@@ -48,7 +48,7 @@ test('describes a graph revision and persists hover-action visibility', async ({
             await expect(describeButton).toHaveCount(0);
             await row.click({ button: 'right' });
             await expect(page.getByTestId('menu-item-jj-view.abandonDescendants')).toBeVisible();
-            await expect(page.getByTestId('menu-item-jj-view.squashDescendants')).toBeVisible();
+            await expect(page.getByTestId('menu-item-jj-view.graph.squashDescendants')).toBeVisible();
             await page.keyboard.press('Escape');
             await page.screenshot({ path: path.join(ARTIFACT_DIR, 'local-features.png') });
         },
@@ -66,7 +66,7 @@ test('opens the combined description editor before squashing descendants', async
     await page.goto(server.serverUrl);
     await waitForScmReady(page);
     await page.locator(`.commit-row[data-change-id="${parent}"]`).click({ button: 'right' });
-    await page.getByTestId('menu-item-jj-view.squashDescendants').click();
+    await page.getByTestId('menu-item-jj-view.graph.squashDescendants').click();
     await page.getByTestId('notification-action-Squash').click();
 
     const editor = page.getByRole('tab', { name: /SQUASH_MSG/ });
@@ -77,8 +77,9 @@ test('opens the combined description editor before squashing descendants', async
     expect(testRepo.getDescription(parent)).toBe('parent summary');
 
     await content.getByText('child summary', { exact: true }).click();
-    await page.keyboard.press('End');
-    await page.keyboard.type(' updated');
+    const textbox = content.getByRole('textbox');
+    await textbox.press('End');
+    await textbox.pressSequentially(' updated', { delay: 50 });
     await expect(content).toContainText('child summary updated');
 
     await page.getByTestId('editor-title-action-jj-view.completeSquashRevision').click();
@@ -153,7 +154,8 @@ test('never shows actions under a pointer that is already there', async ({ page,
 
 test('compact actions list the row actions without moving the layout', async ({ page, server, testRepo }) => {
     testRepo.writeFile('a.txt', 'a\n');
-    testRepo.describe('compact actions');
+    // A short subject leaves more space for badges, forcing the row actions to fold.
+    testRepo.describe('compact');
     for (const name of [
         'feature/compact-actions-check',
         'refactor/another-long-name',
@@ -204,7 +206,7 @@ test('compact actions list the row actions without moving the layout', async ({ 
     for (let index = 1; index < order.length; index += 1) {
         expect(order[index]).toBeGreaterThan(order[index - 1]);
     }
-    await expect(page.getByTestId('menu-item-jj-view.squashDescendants')).toHaveCount(0);
+    await expect(page.getByTestId('menu-item-jj-view.graph.squashDescendants')).toHaveCount(0);
     await page.keyboard.press('Escape');
     await expect(menu).toHaveCount(0);
 

@@ -88,6 +88,12 @@ test.describe('JJ Log Context Menu E2E', () => {
         ]);
     });
 
+    test('New Child targets the clicked graph revision', async () => {
+        const commit = await waitForLogCommitRow(page, 'commit1');
+        await rightClickAndSelect(page, commit, 'New Child');
+        await expect.poll(() => repo.getChangeId('@-')).toBe(nodes.commit1.changeId);
+    });
+
     test('New Before (Single)', async () => {
         await waitForLogCommitRow(page, 'commit1');
 

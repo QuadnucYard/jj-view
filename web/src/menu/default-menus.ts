@@ -21,6 +21,18 @@ function manifestCmd(command: string, nlsKey: string, icon?: string, category = 
 
 export const DEFAULT_PACKAGE_JSON_CONTRIBUTES: PackageJsonContributes = {
     commands: [
+        manifestCmd('jj-view.graph.newChild', 'command.graph.newChild.title', '$(plus)'),
+        manifestCmd('jj-view.graph.squashIntoParent', 'command.graph.squashIntoParent.title', '$(arrow-down)'),
+        manifestCmd(
+            'jj-view.graph.squashIntoAncestor',
+            'command.graph.squashIntoAncestor.title',
+            '$(jj-icon-squash-into)',
+        ),
+        manifestCmd(
+            'jj-view.graph.squashDescendants',
+            'command.graph.squashDescendants.title',
+            '$(jj-icon-squash-into)',
+        ),
         manifestCmd('jj-view.graph.undo', 'command.undo.title', '$(discard)'),
         manifestCmd('jj-view.graph.redo', 'command.redo.title', '$(redo)'),
         manifestCmd('jj-view.graph.abandon', 'command.abandon.title', '$(trash)'),
@@ -191,6 +203,10 @@ export const DEFAULT_PACKAGE_JSON_CONTRIBUTES: PackageJsonContributes = {
         commandPalette: [
             { command: 'jj-view.copyName', when: 'false' },
             { command: 'jj-view.copyWorkspacePath', when: 'false' },
+            { command: 'jj-view.graph.newChild', when: 'false' },
+            { command: 'jj-view.graph.squashIntoParent', when: 'false' },
+            { command: 'jj-view.graph.squashIntoAncestor', when: 'false' },
+            { command: 'jj-view.graph.squashDescendants', when: 'false' },
             { command: 'jj-view.graph.undo', when: 'false' },
             { command: 'jj-view.graph.redo', when: 'false' },
             { command: 'jj-view.graph.abandon', when: 'false' },
@@ -595,21 +611,6 @@ export const DEFAULT_PACKAGE_JSON_CONTRIBUTES: PackageJsonContributes = {
                 group: 'clipboard@2',
             },
             {
-                command: 'jj-view.describe',
-                when: "webviewSection == 'commit' && jj.canDescribe",
-                group: '2_edit@5',
-            },
-            {
-                command: 'jj-view.abandonDescendants',
-                when: "webviewSection == 'commit' && jj.canAbandonDescendants",
-                group: '4_changes@3',
-            },
-            {
-                command: 'jj-view.squashDescendants',
-                when: "webviewSection == 'commit' && jj.canSquashDescendants",
-                group: '4_changes@4',
-            },
-            {
                 command: 'jj-view.hideCommitAction.describe',
                 when: "webviewSection == 'commitAction' && jj.actionId == 'describe' && jj.describeVisible",
                 group: '9_visibility_1_hide',
@@ -657,112 +658,127 @@ export const DEFAULT_PACKAGE_JSON_CONTRIBUTES: PackageJsonContributes = {
             {
                 command: 'jj-view.showMultiFileDiff',
                 when: "webviewSection == 'commit' && !jj.isRoot",
-                group: '1_diff@1',
+                group: '1_inspect@10',
             },
             {
                 command: 'jj-view.compareWithWorkingCopy',
                 when: "webviewSection == 'commit' && !jj.isCurrentWorkingCopy",
-                group: '1_diff@2',
+                group: '1_inspect@20',
             },
             {
                 command: 'jj-view.compareWithUploaded',
                 when: "webviewSection == 'commit' && jj.canCompareWithUploaded",
-                group: '1_diff@3',
-            },
-            {
-                command: 'jj-view.new',
-                when: "webviewSection == 'commit' && jj.canNewChild",
-                group: '2_edit@1',
-            },
-            {
-                command: 'jj-view.newBefore',
-                when: "webviewSection == 'commit' && jj.canNewBefore",
-                group: '2_edit@2',
-            },
-            {
-                command: 'jj-view.newAfter',
-                when: "webviewSection == 'commit' && jj.canNewAfter",
-                group: '2_edit@3',
+                group: '1_inspect@30',
             },
             {
                 command: 'jj-view.edit',
                 when: "webviewSection == 'commit' && jj.canEdit",
-                group: '2_edit@4',
+                group: '2_edit@10',
             },
             {
-                command: 'jj-view.duplicate',
-                when: "webviewSection == 'commit' && jj.canDuplicate",
-                group: '4_changes@1',
+                command: 'jj-view.describe',
+                when: "webviewSection == 'commit' && jj.canDescribe",
+                group: '2_edit@20',
             },
             {
-                command: 'jj-view.revert',
-                when: "webviewSection == 'commit' && jj.canRevert",
-                group: '4_changes@1.1',
+                command: 'jj-view.graph.newChild',
+                when: "webviewSection == 'commit' && jj.canNewChild",
+                group: '3_create@10',
             },
             {
-                command: 'jj-view.abandon',
-                when: "webviewSection == 'commit' && jj.canAbandon",
-                group: '4_changes@2',
+                command: 'jj-view.newBefore',
+                when: "webviewSection == 'commit' && jj.canNewBefore",
+                group: '3_create@20',
             },
             {
-                command: 'jj-view.absorb',
-                when: "webviewSection == 'commit' && jj.canAbsorb",
-                group: '4_changes@3',
-            },
-            {
-                command: 'jj-view.squashRevisionIntoParentKeepMessage',
-                when: "webviewSection == 'commit' && jj.canSquash",
-                group: '4_changes@4',
-            },
-            {
-                command: 'jj-view.squashRevisionIntoAncestorKeepMessage',
-                when: "webviewSection == 'commit' && jj.canSquash",
-                group: '4_changes@5',
-            },
-            {
-                command: 'jj-view.upload',
-                when: "webviewSection == 'commit' && jj.canUpload",
-                group: '3_bookmark@2',
-            },
-            {
-                command: 'jj-view.uploadStack',
-                when: "webviewSection == 'commit' && jj.canUpload && !config.jj-view.alwaysUploadStack && jj.codeForgeProvider != 'gerrit' && jj.codeForgeUploadModel != 'revision'",
-                group: '3_bookmark@3',
-            },
-            {
-                command: 'jj-view.rebaseOntoSelected',
-                when: "webviewSection == 'commit' && jj.canRebaseOnto",
-                group: '5_rebase@1',
+                command: 'jj-view.newAfter',
+                when: "webviewSection == 'commit' && jj.canNewAfter",
+                group: '3_create@30',
             },
             {
                 command: 'jj-view.newMergeChange',
                 when: "webviewSection == 'commit' && jj.canMerge",
-                group: '5_rebase@2',
+                group: '3_create@40',
             },
             {
-                command: 'jj-view.createTag',
-                when: "webviewSection == 'commit'",
-                group: '3_bookmark@1.1',
+                command: 'jj-view.duplicate',
+                when: "webviewSection == 'commit' && jj.canDuplicate",
+                group: '3_create@50',
+            },
+            {
+                command: 'jj-view.revert',
+                when: "webviewSection == 'commit' && jj.canRevert",
+                group: '3_create@60',
+            },
+            {
+                command: 'jj-view.graph.squashIntoParent',
+                when: "webviewSection == 'commit' && jj.canSquash",
+                group: '4_rewrite@10',
+            },
+            {
+                command: 'jj-view.graph.squashIntoAncestor',
+                when: "webviewSection == 'commit' && jj.canSquash",
+                group: '4_rewrite@20',
+            },
+            {
+                command: 'jj-view.graph.squashDescendants',
+                when: "webviewSection == 'commit' && jj.canSquashDescendants",
+                group: '4_rewrite@30',
+            },
+            {
+                command: 'jj-view.absorb',
+                when: "webviewSection == 'commit' && jj.canAbsorb",
+                group: '4_rewrite@40',
+            },
+            {
+                command: 'jj-view.rebaseOntoSelected',
+                when: "webviewSection == 'commit' && jj.canRebaseOnto",
+                group: '4_rewrite@50',
             },
             {
                 command: 'jj-view.simplifyParents',
                 when: "webviewSection == 'commit' && jj.canSimplifyParents",
-                group: '5_rebase@3',
+                group: '4_rewrite@60',
+            },
+            {
+                command: 'jj-view.createTag',
+                when: "webviewSection == 'commit'",
+                group: '5_publish@10',
             },
             {
                 command: 'jj-view.setBookmark',
                 when: "webviewSection == 'commit'",
-                group: '3_bookmark@1',
+                group: '5_publish@20',
             },
             {
                 command: 'jj-view.advanceBookmark',
                 when: "webviewSection == 'commit'",
-                group: '3_bookmark@1.5',
+                group: '5_publish@30',
             },
             {
                 command: 'jj-view.advanceBookmarkAndUpload',
                 when: "webviewSection == 'commit' && jj.canUpload",
-                group: '3_bookmark@1.6',
+                group: '5_publish@40',
+            },
+            {
+                command: 'jj-view.upload',
+                when: "webviewSection == 'commit' && jj.canUpload",
+                group: '5_publish@50',
+            },
+            {
+                command: 'jj-view.uploadStack',
+                when: "webviewSection == 'commit' && jj.canUpload && !config.jj-view.alwaysUploadStack && jj.codeForgeProvider != 'gerrit' && jj.codeForgeUploadModel != 'revision'",
+                group: '5_publish@60',
+            },
+            {
+                command: 'jj-view.abandon',
+                when: "webviewSection == 'commit' && jj.canAbandon",
+                group: '6_abandon@10',
+            },
+            {
+                command: 'jj-view.abandonDescendants',
+                when: "webviewSection == 'commit' && jj.canAbandonDescendants",
+                group: '6_abandon@20',
             },
             {
                 command: 'jj-view.pushRef',

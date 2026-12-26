@@ -15,7 +15,7 @@ See the [README](../README.md) for features shared with upstream.
 | --- | --- |
 | Set the working-copy description from a prompt | **Describe** opens a prefilled prompt for a mutable change. For an empty ancestor, use its graph row. An empty VS Code SCM group can target the working copy instead. |
 | Abandon selected revisions | **Abandon Descendants** previews the scope and abandons the selected revision **and** its descendants after confirmation. All affected revisions must be mutable. |
-| Squash a revision into a parent or ancestor | **Squash Descendants** folds all descendant branches into the selected change. Review the combined description before completing the squash. JJ View checks that all affected changes are mutable and that the reviewed set still matches. |
+| Squash a revision into a parent or ancestor | **Squash Descendants into This Revision** folds all descendant branches into the selected change. Review the combined description before completing the squash. JJ View checks that all affected changes are mutable and that the reviewed set still matches. |
 | Squash selected lines into the parent | **Squash Selection into Ancestor** sends just the selected lines from a mutable revision to a chosen mutable ancestor. |
 | Pick a revision by a truncated subject | Search the full subject and message body. The standalone app also shows a scrollable preview of the highlighted revision's message. |
 | Undo a repository operation | **Revert** on a single graph row creates a child that reverses that commit's changes. Existing descendants stay in place. Immutable commits are eligible except for the root. |
@@ -35,6 +35,7 @@ See the [README](../README.md) for features shared with upstream.
 | --- | --- |
 | Read JJ change IDs | **Show Git commit IDs** adds an aligned column with the shortest unique prefix emphasized and the full hash on hover. `jj-view.graphShowCommitId` defaults to `false`. |
 | Read reference badges alongside the subject | Graph lanes compress as the pane narrows. Badges shorten progressively, keeping distinguishing words, issue numbers and versions when possible. Lower-priority badges fold into **+N** and extra row buttons move to **More Actions**. |
+| Right-click a graph revision | Actions appear in six groups for inspecting, editing, creating, rewriting, publishing and abandoning revisions. The three squash actions stay together. On short screens, scroll the standalone menu to reach the last group. |
 | Inspect bookmarks and tags | The graph and Commit Details group local and remote references that share a name, kind and target. The graph marks an identifiable trunk bookmark, conflicts and remote mismatches. Tooltips list matching remotes and target age. Older non-trunk bookmarks fade. |
 | Move bookmarks and view tags | Rename local bookmarks, create or delete local tags, and drag a tag to move it. **Forget** removes a local bookmark or tag and clears tracking while preserving remote copies. Remote badges are read-only. |
 | Upload a change or stack | **Push** sends only the clicked local bookmark or tag. It chooses the sole matching remote or the only configured remote, and asks when ambiguous. **Push to Remote** always opens the picker. |

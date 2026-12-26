@@ -65,7 +65,7 @@ describe('Graph repository command routing', () => {
             // Native context-menu commands carry the same scope through DOM context.
             const secondBeforeMenu = roots[1].getChangeId('@');
             const workspaceBeforeMenu = workspace.getChangeId('@');
-            await host.commands.executeCommand('jj-view.new', { graphRepositoryPath: workspace.path });
+            await host.commands.executeCommand('jj-view.graph.newChild', { graphRepositoryPath: workspace.path });
             expect(workspace.getChangeId('@')).not.toBe(workspaceBeforeMenu);
             expect(roots[1].getChangeId('@')).toBe(secondBeforeMenu);
             await host.commands.executeCommand('jj-view.graph.undo');
@@ -80,7 +80,7 @@ describe('Graph repository command routing', () => {
             expect(roots[1].getChangeId('@')).toBe(secondBeforeMenu);
             expect(host.ui.errorMessages).toEqual([]);
             await manager.closeRepository(first.rootUri);
-            await host.commands.executeCommand('jj-view.new', { graphRepositoryPath: workspace.path });
+            await host.commands.executeCommand('jj-view.graph.newChild', { graphRepositoryPath: workspace.path });
             expect(roots[1].getChangeId('@')).toBe(secondBeforeMenu);
             expect(host.ui.errorMessages.at(-1)).toContain('No active repository');
         } finally {

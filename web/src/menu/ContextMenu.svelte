@@ -122,13 +122,17 @@ onMount(() => {
 .context-menu {
     position: fixed;
     z-index: 2500;
-    min-width: 180px;
-    max-width: 320px;
-    background-color: var(--vscode-menu-background, var(--vscode-editor-background, #171717));
-    color: var(--vscode-menu-foreground, var(--vscode-foreground, #d4d4d4));
-    border: 1px solid var(--vscode-menu-border, var(--vscode-widget-border, #333333));
+    box-sizing: border-box;
+    width: max-content;
+    min-width: min(180px, 100vw - 16px);
+    max-width: calc(100vw - 16px);
+    max-height: calc(100vh - 16px);
+    overflow-y: auto;
+    background-color: var(--vscode-menu-background, var(--vscode-editor-background));
+    color: var(--vscode-menu-foreground, var(--vscode-foreground));
+    border: 1px solid var(--vscode-menu-border, var(--vscode-widget-border));
     border-radius: 6px;
-    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45);
+    box-shadow: 0 4px 16px color-mix(in srgb, var(--vscode-widget-shadow, var(--vscode-foreground)) 20%, transparent);
     padding: 4px 0;
     font-family: var(--vscode-font-family, -apple-system, BlinkMacSystemFont, 'Segoe WPC', 'Segoe UI', system-ui, sans-serif);
     font-size: var(--vscode-font-size, 13px);
@@ -138,7 +142,7 @@ onMount(() => {
 
 .menu-separator {
     height: 1px;
-    background-color: var(--vscode-menu-separatorBackground, var(--vscode-widget-border, #333333));
+    background-color: var(--vscode-menu-separatorBackground, var(--vscode-widget-border));
     margin: 4px 0;
 }
 
@@ -161,8 +165,8 @@ onMount(() => {
 
 .menu-item:hover,
 .menu-item:focus {
-    background-color: var(--vscode-menu-selectionBackground, var(--vscode-list-activeSelectionBackground, #2a2d2e));
-    color: var(--vscode-menu-selectionForeground, var(--vscode-list-activeSelectionForeground, #ffffff));
+    background-color: var(--vscode-menu-selectionBackground, var(--vscode-list-activeSelectionBackground));
+    color: var(--vscode-menu-selectionForeground, var(--vscode-list-activeSelectionForeground));
 }
 
 .item-icon {
@@ -177,8 +181,6 @@ onMount(() => {
 
 .item-title {
     flex-grow: 1;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
 }
 </style>

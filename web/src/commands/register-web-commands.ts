@@ -108,6 +108,7 @@ import { BaseCommandContext, type CommandContext } from '../../../src/core/host/
 import {
     extractGraphCommandScope,
     getGraphCommandRepository,
+    registerGraphContextCommands,
     registerGraphToolbarCommands,
 } from '../../../src/core/host/graph-command-scope';
 import type { HostEnvironment } from '../../../src/core/host/host-environment';
@@ -206,6 +207,7 @@ export function registerWebCommands(options: RegisterWebCommandsOptions): void {
         processTracker,
     } = options;
 
+    registerGraphContextCommands(hostEnvironment.commands);
     registerGraphToolbarCommands(hostEnvironment.commands, repositoryManager);
 
     function getActiveRepo(args?: unknown[]): JjRepository | undefined {

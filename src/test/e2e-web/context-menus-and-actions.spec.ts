@@ -10,6 +10,59 @@ import { TestRepo } from '../test-repo';
 import { ARTIFACT_DIR, expect, recordGifFlow, test, waitForScmReady } from './standalone-fixture';
 
 test.describe('Standalone Web Context Menus and Actions', () => {
+    test('groups graph actions and keeps the last group reachable on short screens', async ({
+        page,
+        server,
+        testRepo,
+    }) => {
+        testRepo.describe('Prepare the workspace');
+        testRepo.new([], 'Update the graph');
+        testRepo.writeFile('graph.txt', 'graph\n');
+        const change = testRepo.getChangeId('@');
+        testRepo.new([], 'Review the changes');
+        const previous = testRepo.getChangeId('@');
+        await page.setViewportSize({ width: 1280, height: 900 });
+        await page.goto(server.serverUrl);
+        await waitForScmReady(page);
+        const row = page.locator(`.commit-row[data-change-id="${change}"]`);
+        const menu = page.getByTestId('context-menu');
+        await recordGifFlow(
+            page,
+            async (capture) => {
+                for (const theme of ['pierre-dark-soft', 'pierre-light']) {
+                    await page.evaluate(async (name) => {
+                        await window.__JJ_VIEW_ENV__?.config.update?.('appearance.theme', name);
+                    }, theme);
+                    await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+                    await row.click({ button: 'right' });
+                    await expect(menu.getByRole('separator')).toHaveCount(5);
+                    await expect(menu.getByRole('menuitem', { name: /^Squash/ })).toHaveText([
+                        'Squash into Parent (Use Destination Message)',
+                        'Squash into Ancestor (Use Destination Message)...',
+                        'Squash Descendants into This Revision...',
+                    ]);
+                    await expect(menu.getByRole('menuitem').last()).toHaveText('Abandon Descendants');
+                    await menu.screenshot({ path: path.join(ARTIFACT_DIR, `graph-menu-${theme}.png`) });
+                    await capture();
+                    await page.keyboard.press('Escape');
+                }
+                await page.setViewportSize({ width: 1280, height: 450 });
+                await row.click({ button: 'right' });
+                await expect(menu).toBeInViewport({ ratio: 1 });
+                await page.keyboard.press('ArrowUp');
+                const last = menu.getByRole('menuitem').last();
+                await expect(last).toBeFocused();
+                await expect(last).toBeInViewport({ ratio: 1 });
+                await page.keyboard.press('Escape');
+                await row.click({ button: 'right' });
+                await menu.getByRole('menuitem', { name: 'New Child', exact: true }).click();
+                await expect.poll(() => testRepo.getChangeId('@')).not.toBe(previous);
+                await expect.poll(() => testRepo.getChangeId('@-')).toBe(change);
+            },
+            { outputPath: path.join(ARTIFACT_DIR, 'graph-menu.gif') },
+        );
+    });
+
     test('copies paths from SCM and Details context menus', async ({ page, server, testRepo, context }) => {
         testRepo.writeFile('src/nested/file name.ts', 'content\n');
         testRepo.describe('Copy paths fixture');

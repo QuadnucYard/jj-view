@@ -100,6 +100,7 @@ import type { CommandContext } from '../core/host/command-context';
 import {
     extractGraphCommandScope,
     getGraphCommandRepository,
+    registerGraphContextCommands,
     registerGraphToolbarCommands,
 } from '../core/host/graph-command-scope';
 import { TOGGLEABLE_COMMIT_ACTIONS } from '../core/host/ipc/log-view-schemas';
@@ -192,6 +193,7 @@ export function registerCommands(options: RegisterCommandsOptions): void {
     const host = options.hostEnvironment ?? new VsCodeHostEnvironment({ context });
     context.subscriptions.push(registerOpenSyncTracking());
     context.subscriptions.push(
+        ...registerGraphContextCommands(host.commands),
         ...registerGraphToolbarCommands(
             host.commands,
             repositoryManager,

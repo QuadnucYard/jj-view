@@ -766,13 +766,13 @@ test.describe('Standalone Web Log and Commit Details', () => {
         await expect(tabs).toHaveCount(1);
         await expect(detailsView.locator('.commit-textarea')).toHaveValue('feat: normal commit');
 
-        // Right-clicking root commit hides Show Multi-File Diff and Duplicate while keeping New
+        // Right-clicking root commit hides Show Multi-File Diff and Duplicate while keeping New Child
         await rootRow.click({ button: 'right' });
         const contextMenu = page.locator('[data-testid="context-menu"]');
         await expect(contextMenu).toBeVisible();
         await expect(page.locator('[data-testid="menu-item-jj-view.showMultiFileDiff"]')).toHaveCount(0);
         await expect(page.locator('[data-testid="menu-item-jj-view.duplicate"]')).toHaveCount(0);
-        await expect(page.locator('[data-testid="menu-item-jj-view.new"]')).toBeVisible();
+        await expect(page.locator('[data-testid="menu-item-jj-view.graph.newChild"]')).toBeVisible();
         await page.keyboard.press('Escape');
         await expect(contextMenu).toHaveCount(0);
 

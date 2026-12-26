@@ -219,35 +219,78 @@ describe('MenuRegistry & Icon Resolution', () => {
         expect(allWithoutSquash).not.toContain('jj-view.squashRevisionIntoAncestorKeepMessage');
     });
 
-    it('resolves webview/context keep-message squash actions under 4_changes when jj.canSquash is true', () => {
-        const registry = new MenuRegistry();
-        const rootContext = new ContextKeyService();
-
-        const squashableCommit = rootContext.createScoped({
+    it('orders graph actions by workflow in both hosts with no tied positions', () => {
+        const manifest = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')) as {
+            contributes: PackageJsonContributes;
+        };
+        // Enable every action to check the relative order even for mutually exclusive selections.
+        const context = new ContextKeyService(undefined, {
             webviewSection: 'commit',
+            'jj.canCompareWithUploaded': true,
+            'jj.canEdit': true,
+            'jj.canDescribe': true,
+            'jj.canNewChild': true,
+            'jj.canNewBefore': true,
+            'jj.canNewAfter': true,
+            'jj.canMerge': true,
             'jj.canDuplicate': true,
-            'jj.canAbandon': true,
-            'jj.canAbsorb': true,
+            'jj.canRevert': true,
             'jj.canSquash': true,
+            'jj.canSquashDescendants': true,
+            'jj.canAbsorb': true,
+            'jj.canRebaseOnto': true,
+            'jj.canSimplifyParents': true,
+            'jj.canUpload': true,
+            'jj.canAbandon': true,
+            'jj.canAbandonDescendants': true,
         });
-        const groups = registry.getContextActions('webview/context', squashableCommit);
-        const changesGroup = groups.find((g) => g.groupName === '4_changes');
-        expect(changesGroup?.items.map((i) => i.command)).toEqual([
-            'jj-view.duplicate',
-            'jj-view.abandon',
-            'jj-view.absorb',
-            'jj-view.squashRevisionIntoParentKeepMessage',
-            'jj-view.squashRevisionIntoAncestorKeepMessage',
-        ]);
+        for (const registry of [new MenuRegistry(manifest.contributes), new MenuRegistry()]) {
+            const groups = registry.getContextActions('webview/context', context);
+            expect(groups.map((group) => group.items.map((item) => item.command))).toEqual([
+                ['jj-view.showMultiFileDiff', 'jj-view.compareWithWorkingCopy', 'jj-view.compareWithUploaded'],
+                ['jj-view.edit', 'jj-view.describe'],
+                [
+                    'jj-view.graph.newChild',
+                    'jj-view.newBefore',
+                    'jj-view.newAfter',
+                    'jj-view.newMergeChange',
+                    'jj-view.duplicate',
+                    'jj-view.revert',
+                ],
+                [
+                    'jj-view.graph.squashIntoParent',
+                    'jj-view.graph.squashIntoAncestor',
+                    'jj-view.graph.squashDescendants',
+                    'jj-view.absorb',
+                    'jj-view.rebaseOntoSelected',
+                    'jj-view.simplifyParents',
+                ],
+                [
+                    'jj-view.createTag',
+                    'jj-view.setBookmark',
+                    'jj-view.advanceBookmark',
+                    'jj-view.advanceBookmarkAndUpload',
+                    'jj-view.upload',
+                    'jj-view.uploadStack',
+                ],
+                ['jj-view.abandon', 'jj-view.abandonDescendants'],
+            ]);
+            for (const group of groups) {
+                expect(new Set(group.items.map((item) => item.order)).size).toBe(group.items.length);
+            }
+        }
+    });
 
-        const nonSquashableCommit = rootContext.createScoped({
+    it('can offer descendant squash independently of parent and ancestor squash', () => {
+        const context = new ContextKeyService(undefined, {
             webviewSection: 'commit',
             'jj.canSquash': false,
+            'jj.canSquashDescendants': true,
         });
-        const hiddenGroups = registry.getContextActions('webview/context', nonSquashableCommit);
-        const hiddenCommands = hiddenGroups.flatMap((g) => g.items.map((i) => i.command));
-        expect(hiddenCommands).not.toContain('jj-view.squashRevisionIntoParentKeepMessage');
-        expect(hiddenCommands).not.toContain('jj-view.squashRevisionIntoAncestorKeepMessage');
+        const items = new MenuRegistry().getMenuItems('webview/context', context);
+        expect(items.filter((item) => item.command.includes('squash')).map((item) => item.command)).toEqual([
+            'jj-view.graph.squashDescendants',
+        ]);
     });
 
     it('resolves scm/resourceState/context actions toggling openFile and openChanges based on openDiffOnClick', () => {
@@ -355,8 +398,12 @@ describe('MenuRegistry & Icon Resolution', () => {
             'jj.canMerge': true,
         });
         const allowedGroups = registry.getContextActions('webview/context', allowedContext);
-        const rebaseGroup = allowedGroups.find((g) => g.groupName === '5_rebase');
-        expect(rebaseGroup?.items.map((i) => i.command)).toEqual(['jj-view.newMergeChange', 'jj-view.simplifyParents']);
+        expect(allowedGroups.map((group) => group.items.map((item) => item.command))).toEqual([
+            ['jj-view.showMultiFileDiff', 'jj-view.compareWithWorkingCopy'],
+            ['jj-view.newMergeChange'],
+            ['jj-view.simplifyParents'],
+            ['jj-view.createTag', 'jj-view.setBookmark', 'jj-view.advanceBookmark'],
+        ]);
 
         const disallowedContext = rootContext.createScoped({
             webviewSection: 'commit',

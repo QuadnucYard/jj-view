@@ -9,6 +9,21 @@ import type { HostCommands, HostDisposable } from './host-environment';
 
 const GRAPH_TOOLBAR_COMMANDS = ['undo', 'redo', 'abandon', 'newMergeChange', 'newBefore', 'workspaceAdd'] as const;
 
+/** Graph-specific labels share the original commands and the clicked row's full context. */
+export function registerGraphContextCommands(commands: HostCommands): HostDisposable[] {
+    const aliases = {
+        newChild: 'new',
+        squashIntoParent: 'squashRevisionIntoParentKeepMessage',
+        squashIntoAncestor: 'squashRevisionIntoAncestorKeepMessage',
+        squashDescendants: 'squashDescendants',
+    };
+    return Object.entries(aliases).map(([alias, action]) =>
+        commands.registerCommand(`jj-view.graph.${alias}`, (...args: unknown[]) =>
+            commands.executeCommand(`jj-view.${action}`, ...args),
+        ),
+    );
+}
+
 /** Native view-title actions do not carry a repository URI. */
 export function registerGraphToolbarCommands(
     commands: HostCommands,
